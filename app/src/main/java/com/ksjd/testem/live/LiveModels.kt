@@ -149,7 +149,9 @@ data class TripRef(
     /** sadzv stop where the user boards and the planned departure (seconds after midnight):
      *  used to find the trip in the timetable when sadzv has no stop list for it. */
     val fromStopId: Int = 0,
-    val plannedSecondOfDay: Int = -1
+    val plannedSecondOfDay: Int = -1,
+    /** EM-0140: emHUB's station id of the stop where the rider gets on (a bus from a heard board), for the offline lookup. */
+    val fromStation: String? = null
 ) {
     val isScheduleOnly: Boolean get() = scheduleUrl.isNotBlank()
 }

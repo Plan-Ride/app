@@ -289,6 +289,11 @@ private fun InsightsPanel(insights: HistoryInsights, currency: String, onOpen: (
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             }
+            // EM-0141: the credit now, also where no rides with prices tell how many it is good for (IDS BBSK).
+            if (insights.credit != null && insights.tripsLeft == null) {
+                Text(stringResource(R.string.insights_credit, Format.money(insights.credit, currency)),
+                    style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+            }
             Spacer(Modifier.height(16.dp))
             SpendChart(insights) { onOpen(HistoryFocus.Month(it)) }
             Spacer(Modifier.height(16.dp))

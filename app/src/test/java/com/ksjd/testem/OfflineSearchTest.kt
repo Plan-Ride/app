@@ -96,4 +96,20 @@ class OfflineSearchTest {
         assertEquals(null, OfflineTimetables.tripIn(pack, ref.copy(line = "Bus 3")))
         assertEquals(null, OfflineTimetables.tripIn(pack, ref.copy(serviceDate = day.plusDays(1).toString())))
     }
+
+    @Test fun aHeardBusIsFoundByItsStopNotOnlyItsTime() {
+        // EM-0140: two 60101 trips leave at 6:45, one from X (Lipovec), one from A (Zlatý Potok); the rider tapped A's.
+        val two = OfflineTimetables.Pack(
+            version = 1, from = day, ids = arrayOf("a", "x", "y", "b"), names = arrayOf("A", "X", "Y", "B"),
+            lines = arrayOf("60101", "60101"), headsigns = Array(2) { "" }, operators = Array(2) { "" },
+            stops = arrayOf(intArrayOf(1, 3), intArrayOf(2, 0, 3)),
+            times = arrayOf(intArrayOf(s(6, 45), s(7, 10)), intArrayOf(s(6, 40), s(6, 45), s(7, 15))),
+            days = intArrayOf(1, 1)
+        )
+        val ref = com.ksjd.testem.live.TripRef("Bus 60101", 0L, "", 0, "B", scheduleUrl = com.ksjd.testem.TimetableService.tripUrl("t", 0, null),
+            serviceDate = day.toString(), plannedSecondOfDay = s(6, 45), fromStation = "a")
+        val trip = OfflineTimetables.tripIn(two, ref)!!
+        assertEquals(listOf("Y", "A", "B"), trip.stops.map { it.name })
+        assertEquals(2, trip.boardingOrder) // gets on at A, the trip's second stop
+    }
 }

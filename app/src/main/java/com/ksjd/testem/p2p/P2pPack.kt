@@ -32,15 +32,19 @@ object P2pPack {
 
     /** A heard departure; [tripId] and [seq] (its stop number here) let a phone without data follow it. */
     data class Departure(val line: String, val headsign: String, val leavesMs: Long, val delaySeconds: Int?, val tripId: String = "", val seq: Int = -1) {
-        /** Following it: emHUB's trip (from its stop here), with the stops from the offline timetables until there is data. */
-        fun trip(): com.ksjd.testem.live.TrackedTrip? {
+        /**
+         * Following it: emHUB's trip (from its stop here, [stationId] the board's stop), with the stops from the offline
+         * timetables until there is data.
+         */
+        fun trip(stationId: String = ""): com.ksjd.testem.live.TrackedTrip? {
             if (tripId.isBlank() || seq < 0) return null
             val local = java.time.Instant.ofEpochMilli(leavesMs).atZone(com.ksjd.testem.SK_ZONE)
             return com.ksjd.testem.live.TrackedTrip(
                 com.ksjd.testem.live.TripRef(
                     line = line, lineId = 0L, routeNumber = "", tripNumber = 0, destination = headsign,
                     scheduleUrl = com.ksjd.testem.TimetableService.tripUrl(tripId, seq, null),
-                    serviceDate = local.toLocalDate().toString(), plannedSecondOfDay = local.toLocalTime().toSecondOfDay()
+                    serviceDate = local.toLocalDate().toString(), plannedSecondOfDay = local.toLocalTime().toSecondOfDay(),
+                    fromStation = stationId.ifBlank { null }
                 ),
                 emptyList(), departsAtMs = leavesMs
             )

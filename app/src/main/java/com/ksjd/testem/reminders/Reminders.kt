@@ -61,6 +61,24 @@ object Reminders {
         Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
+    /**
+     * EM-0142: IDS BBSK's credit against the low-credit setting, each time the app reads the IDS account (signing in to
+     * the IDS e-shop in the background isn't possible: it asks for a robot check every time). Not while regional buses are
+     * paid by bank card.
+     */
+    fun checkIdsCredit(context: Context, credit: Double?) {
+        val prefs = CredentialsManager(context)
+        if (credit == null || !prefs.getLowCreditAlertsEnabled() || prefs.getBankCardRegion()) return
+        val key = "credit-ids"
+        if (credit >= prefs.getLowCreditWarningThreshold()) return prefs.clearAlertsWithPrefix(key) // topped up: re-arm
+        if (!prefs.markAlertSent(key)) return
+        notify(
+            context, key.hashCode(), context.getString(R.string.alert_low_credit_title),
+            context.getString(R.string.alert_low_credit_body, String.format(Locale.getDefault(), "%.2f", credit), "€") + " (IDS BBSK)",
+            topUp = true
+        )
+    }
+
     /** Checks the account against the user's alert settings and posts what is due. */
     fun evaluate(context: Context, snapshot: AccountSnapshot) {
         val prefs = CredentialsManager(context)

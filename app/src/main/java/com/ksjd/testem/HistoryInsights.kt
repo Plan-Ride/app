@@ -11,6 +11,8 @@ data class HistoryInsights(
     val months: List<MonthSpend>,
     val averageFareCents: Long?,
     val tripsLeft: Int?,
+    /** EM-0141: the wallet's credit now (shown on its own when there are no fares to count trips left from). */
+    val credit: Double? = null,
     val topStops: List<Pair<String, Int>>,
     val oldestRecordMs: Long
 ) {
@@ -57,6 +59,7 @@ data class HistoryInsights(
                 months = months,
                 averageFareCents = average,
                 tripsLeft = tripsLeft,
+                credit = balance,
                 topStops = topStops,
                 oldestRecordMs = items.minOfOrNull { it.timestampMs } ?: 0L
             )

@@ -335,17 +335,21 @@ object OfflineTimetables {
         kept.value.keys.firstNotNullOfOrNull { id -> pack(id)?.let { tripIn(it, ref) } }
 
     internal fun tripIn(p: Pack, ref: com.ksjd.testem.live.TripRef): com.ksjd.testem.live.TripDetail? {
-        val from = com.ksjd.testem.TimetableService.parseTripUrl(ref.scheduleUrl)?.second ?: return null
+        var from = com.ksjd.testem.TimetableService.parseTripUrl(ref.scheduleUrl)?.second ?: return null
         val date = runCatching { LocalDate.parse(ref.serviceDate) }.getOrNull() ?: return null
         if (ref.plannedSecondOfDay < 0) return null
         val number = ref.line.trim().split(" ").last()
         val start = date.atStartOfDay(SK_ZONE).toInstant().toEpochMilli()
+        // Seconds of the day, or past midnight on a trip that started the day before.
+        fun at(t: Int, k: Int) = p.times[t][k] == ref.plannedSecondOfDay || p.times[t][k] == ref.plannedSecondOfDay + 86_400
+        // EM-0140: with the stop known, the trip that leaves that stop at that time (its stop number counted here, not
+        // emHUB's): by time at a stop number alone, another 60101 at another stop (Lipovec) at the same minute was taken.
+        val station = ref.fromStation?.let { id -> p.ids.indexOf(id).takeIf { it >= 0 } }
         run {
             val t = p.lines.indices.firstOrNull { t ->
-                p.lines[t].trim().split(" ").last() == number && from < p.times[t].size &&
-                    // Seconds of the day, or past midnight on a trip that started the day before.
-                    (p.times[t][from] == ref.plannedSecondOfDay || p.times[t][from] == ref.plannedSecondOfDay + 86_400) &&
-                    p.runs(t, date)
+                p.lines[t].trim().split(" ").last() == number && p.runs(t, date) && if (station != null) {
+                    p.stops[t].indices.firstOrNull { k -> p.stops[t][k] == station && at(t, k) }?.also { from = it } != null
+                } else from < p.times[t].size && at(t, from)
             } ?: return null
             val dayStart = if (p.times[t][from] >= 86_400) start - 86_400_000L else start
             val stops = p.stops[t].mapIndexed { k, s ->

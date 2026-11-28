@@ -44,12 +44,12 @@ fun BoardCard(board: com.ksjd.testem.p2p.P2pPack.Board, now: Long, modifier: Mod
             Text(stringResource(R.string.p2p_board_title, board.stop), style = MaterialTheme.typography.titleMedium)
             Text(stringResource(R.string.p2p_board_from, ((now - board.atMs) / 60_000L).toInt().coerceAtLeast(0)),
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (board.departures.any { it.trip() != null }) Text(stringResource(R.string.p2p_board_tap),
+            if (board.departures.any { it.trip(board.stationId) != null }) Text(stringResource(R.string.p2p_board_tap),
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             board.notices.forEach { (inSk, inEn) -> Notice(if (sk) inSk else inEn, tone = NoticeTone.Warning) }
             board.departures.filter { it.leavesMs + (it.delaySeconds ?: 0).coerceAtLeast(0) * 1000L > now - 60_000L }.take(8).forEach { d ->
                 // Tap: follow it (stops from the offline timetables, the delay from phones nearby, emHUB once there is data).
-                val trip = d.trip()
+                val trip = d.trip(board.stationId)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = if (trip == null) Modifier else Modifier.clickable {
