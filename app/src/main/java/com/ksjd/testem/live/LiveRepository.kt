@@ -348,9 +348,13 @@ class LiveRepository(context: Context) {
         val own = runCatching {
             getVehicles().firstOrNull { it.lineId == ref.lineId && it.tripNumber == ref.tripNumber }
         }.getOrNull()
+        // 2.19.0: on 28 Nov 2026 city buses sent trip numbers of other trips (3017 sent 343 while running 339). emHUB checks
+        // a city trip's number against the bus's start and place: its answer ("checked") wins, even "no bus".
+        val hub = hubAnswer(ref)
         // 12 Nov 2026: sadzv went on answering with positions that stopped at 16:11. An old one: ask emHUB.
-        val vehicle = own?.takeIf { it.lat != 0.0 && System.currentTimeMillis() - it.reportedAtMs in -60_000L..RoutePosition.FRESH_MS }
-            ?: hubBus(ref) ?: own
+        val vehicle = if (hub?.checked == true) hub.bus
+        else own?.takeIf { it.lat != 0.0 && System.currentTimeMillis() - it.reportedAtMs in -60_000L..RoutePosition.FRESH_MS }
+            ?: hub?.bus ?: own
         val vehicleDelay = vehicle?.delaySeconds
         // sadzv keeps some positions for months: only a recent one says where the bus is.
         val busPosition = vehicle?.takeIf {
@@ -384,7 +388,7 @@ class LiveRepository(context: Context) {
     }
 
     /** Trips emHUB had no bus for, and when it said so: asked again after a minute (the tracker asks every 15 s). */
-    private val hubBusMisses = mutableMapOf<String, Long>()
+    private val hubBusMisses = mutableMapOf<String, Pair<Long, HubAnswer?>>()
 
     /**
      * The bus as emHUB knows it, for when sadzv's own position is old or sadzv doesn't answer: emHUB reads sadzv too
@@ -407,22 +411,27 @@ class LiveRepository(context: Context) {
         )
     }
 
-    private fun hubBus(ref: TripRef): LiveVehicle? {
+    private fun hubBus(ref: TripRef): LiveVehicle? = hubAnswer(ref)?.bus
+
+    /** emHUB's bus of a trip; checked: a city trip whose number emHUB checked. null: emHUB didn't answer. */
+    private class HubAnswer(val bus: LiveVehicle?, val checked: Boolean)
+
+    private fun hubAnswer(ref: TripRef): HubAnswer? {
         if (!com.ksjd.testem.hub.HubClient.isConfigured || ref.lineId == 0L) return null
         val key = "${ref.lineId}-${ref.tripNumber}"
         val now = System.currentTimeMillis()
-        synchronized(hubBusMisses) { hubBusMisses[key] }?.let { if (now - it < 60_000L) return null }
-        val bus = runCatching {
+        synchronized(hubBusMisses) { hubBusMisses[key] }?.let { (at, answer) -> if (now - at < 60_000L) return answer }
+        val root = runCatching {
             com.ksjd.testem.hub.HubClient.timetable("bus", mapOf("lineId" to ref.lineId.toString(), "trip" to ref.tripNumber.toString()))
-                .get("bus")?.asObj()
-        }.getOrNull()
+        }.getOrNull() ?: return synchronized(hubBusMisses) { hubBusMisses[key] = now to null; null }
+        val checked = root.get("checked")?.takeIf { it.isJsonPrimitive }?.asBoolean == true
+        val bus = root.get("bus")?.asObj()
         val lat = bus?.get("lat")?.takeIf { it.isJsonPrimitive }?.asDouble
         val lon = bus?.get("lon")?.takeIf { it.isJsonPrimitive }?.asDouble
         if (bus == null || lat == null || lon == null) {
-            synchronized(hubBusMisses) { hubBusMisses[key] = now }
-            return null
+            return HubAnswer(null, checked).also { synchronized(hubBusMisses) { hubBusMisses[key] = now to it } }
         }
-        return LiveVehicle(lat, lon, ref.line, ref.lineId, ref.routeNumber, ref.tripNumber, bus.int("delaySeconds"), now)
+        return HubAnswer(LiveVehicle(lat, lon, ref.line, ref.lineId, ref.routeNumber, ref.tripNumber, bus.int("delaySeconds"), now), checked)
     }
 
     /** "2026-09-24T20:31:40Z" from sadzv is Slovak local time despite the Z. */
