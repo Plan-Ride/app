@@ -113,6 +113,10 @@ object RoutePosition {
 data class StopPass(val stop: Int, val atMs: Long, val stopped: Boolean)
 
 class StopPassDetector {
+    companion object {
+        /** Fixes further apart than this: what happened between them isn't measured (a standing bus still sends fixes). */
+        const val MAX_GAP_MS = 120_000L
+    }
     private var lastIndex = -1f
     private var lastAt = 0L
     /** Standing at this stop: it leaves when it moves again. */
@@ -132,6 +136,20 @@ class StopPassDetector {
         var result: StopPass? = null
         // [atStop] is about the nearest stop; stops close together have overlapping areas.
         val nearest = kotlin.math.round(index).toInt()
+        // R 842 (2026-11-29): no usable fix for minutes (GPS in a train), then one far on: when it left or passed a stop
+        // in between is unknown, and half-way between the two fixes made "departed 17 min late" out of a 5 min delay.
+        // Nothing is reported for that stretch; a bus still standing at the same stop keeps waiting there.
+        if (lastAt > 0L && atMs - lastAt > MAX_GAP_MS) {
+            if (!(waitingAt >= 0 && !moving && atStop && nearest == waitingAt)) {
+                waitingAt = -1
+                movedAt = 0L
+            }
+            crossed = null
+            stoppedBefore = false
+            lastIndex = maxOf(lastIndex, index)
+            lastAt = atMs
+            return null
+        }
         crossed?.let { pending ->
             val inArea = atStop && nearest == pending.stop
             when {

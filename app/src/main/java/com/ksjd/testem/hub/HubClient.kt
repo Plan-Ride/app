@@ -4,7 +4,10 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.ksjd.testem.BuildConfig
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -79,6 +82,9 @@ data class BugReport(
     val video: java.io.File? = null
 )
 
+/** emHUB answered, with an error (unlike a missing connection, which is a plain IOException). */
+class HubHttpException(message: String) : IOException(message)
+
 /** emhub: timetables (planner, other carriers, stop lists), bug reports and community bus delays. */
 object HubClient {
     private val client = OkHttpClient.Builder()
@@ -144,7 +150,9 @@ object HubClient {
         stopName: String,
         scheduledMs: Long,
         reporter: String,
-        kind: String = "position"
+        kind: String = "position",
+        /** When it happened (this phone's clock): a report sent later, or kept while there was no data, keeps its moment. */
+        observedAt: Long = System.currentTimeMillis()
     ): CommunityDelay? = withContext(Dispatchers.IO) {
         val body = JsonObject().apply {
             addProperty("tripKey", tripKey)
@@ -157,8 +165,85 @@ object HubClient {
             // "arrival": the bus reached the rider's stop (early counts as on time, it waits);
             // "position": a tap; "gps": the rider's phone on the bus (only the stop is sent).
             addProperty("kind", kind)
+            addProperty("observedAt", observedAt)
         }
-        parseDelay(post("community/reports", body))
+        val answer = try {
+            sendReport(body)
+        } catch (e: HubHttpException) {
+            throw e // emHUB refused it: sending it again won't help
+        } catch (e: IOException) {
+            keep(body) // no data: kept, sent with its moment when there is
+            throw e
+        }
+        sendKept()
+        parseDelay(answer)
+    }
+
+    // ---- reports kept while there is no data (R 842: 17 min without data, then the delay was measured on arrival)
+
+    private var keptFile: java.io.File? = null
+    private val keptLock = kotlinx.coroutines.sync.Mutex()
+    private const val KEPT_MAX = 2_000
+    private const val KEPT_MAX_AGE_MS = 12 * 3_600_000L
+
+    /** At the app's start: where kept reports live, and the ones from last time sent if there is data now. */
+    fun init(context: android.content.Context) {
+        keptFile = java.io.File(context.filesDir, "kept-reports.jsonl")
+        val scope = kotlinx.coroutines.CoroutineScope(Dispatchers.IO)
+        scope.launch { runCatching { sendKept() } }
+        // Data back (also after the ride, following ended): what was measured without it goes to emHUB.
+        runCatching {
+            context.getSystemService(android.net.ConnectivityManager::class.java)?.registerDefaultNetworkCallback(
+                object : android.net.ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: android.net.Network) {
+                        scope.launch { runCatching { sendKept() } }
+                    }
+                })
+        }
+    }
+
+    /** emHUB measures the delay at [observedAt]: it gets the report's age (this phone's clock may be off, its stopwatch isn't). */
+    private fun sendReport(body: JsonObject): JsonObject = post("community/reports", body.deepCopy().apply {
+        val at = remove("observedAt")?.asLong ?: System.currentTimeMillis()
+        addProperty("ageMs", (System.currentTimeMillis() - at).coerceAtLeast(0L))
+    })
+
+    private suspend fun keep(body: JsonObject) = keptLock.withLock {
+        val file = keptFile ?: return@withLock
+        runCatching {
+            file.appendText(body.toString() + "\n")
+            val lines = file.readLines()
+            if (lines.size > KEPT_MAX) file.writeText(lines.takeLast(KEPT_MAX).joinToString("\n", postfix = "\n"))
+        }
+    }
+
+    /** The kept reports, oldest first, until one can't go (still no data); too old ones and refused ones are dropped. */
+    private suspend fun sendKept() {
+        val file = keptFile ?: return
+        if (!keptLock.tryLock()) return // another call is sending them
+        try {
+            val lines = runCatching { file.readLines() }.getOrDefault(emptyList()).filter { it.isNotBlank() }
+            if (lines.isEmpty()) return
+            var sent = 0
+            for (line in lines) {
+                val body = runCatching { JsonParser.parseString(line).asJsonObject }.getOrNull()
+                val at = body?.get("observedAt")?.asLong ?: 0L
+                if (body != null && System.currentTimeMillis() - at <= KEPT_MAX_AGE_MS) {
+                    try {
+                        sendReport(body)
+                    } catch (e: HubHttpException) {
+                        // refused: dropped
+                    } catch (e: IOException) {
+                        break
+                    }
+                }
+                sent++
+            }
+            runCatching { file.writeText(lines.drop(sent).joinToString("") { it + "\n" }) }
+            if (sent > 0) Log.i("HubClient", "sent $sent kept report(s), ${lines.size - sent} still kept")
+        } finally {
+            keptLock.unlock()
+        }
     }
 
     /** Live pooled delay and the trip's history, either may be null. */
@@ -421,7 +506,7 @@ object HubClient {
             val text = response.body?.string().orEmpty()
             val json = runCatching { JsonParser.parseString(text).asJsonObject }.getOrNull() ?: JsonObject()
             if (!response.isSuccessful) {
-                throw IOException(json.get("error")?.asString ?: "HTTP ${response.code}")
+                throw HubHttpException(json.get("error")?.asString ?: "HTTP ${response.code}")
             }
             return json
         }

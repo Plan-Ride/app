@@ -351,6 +351,11 @@ class TripTrackerService : Service() {
     /** The rider's own report (delay seconds, when); wins until the pooled delay is newer. */
     private var localDelay: Pair<Int, Long>? = null
     private var lastDetail: TripDetail? = null
+    /**
+     * The trip this phone measures on: emHUB's, or without data the one from the offline timetables (stops, their places
+     * and times; also for a bus heard from a phone nearby). Its measurements are kept and sent when there is data.
+     */
+    private var riderDetail: TripDetail? = null
     /** EM-0110: the followed trip whose boarding was recorded (once per trip). */
     private var recordedRide: String? = null
     private var reportNote: String? = null
@@ -542,6 +547,7 @@ class TripTrackerService : Service() {
         reporterId = UUID.randomUUID().toString()
         localDelay = null
         lastDetail = null
+        riderDetail = null
         reportNote = null
         herePressed = false
         leavingPressed = false
@@ -714,7 +720,7 @@ class TripTrackerService : Service() {
      */
     private fun onRiderFix(fix: android.location.Location) {
         val current = trip ?: return
-        val detail = lastDetail ?: return
+        val detail = riderDetail ?: lastDetail ?: return
         val coords = routeCoords ?: return Log.i(GPS_TAG, "fix: no stop coordinates yet").let { }
         if (coords.count { it != null } < 2) {
             // Lookup failed (offline, emhub down): try again on the next tracking round.
@@ -747,11 +753,11 @@ class TripTrackerService : Service() {
         Log.i(GPS_TAG, "fix: at %.2f (%.0f m off), boarding %.0f, speed %.1f".format(index, meters, boarding, fix.speed))
         val now = System.currentTimeMillis()
         val scheduled = detail.stops.map { it.scheduledMs }
-        fun send(stopIndex: Int, scheduledMs: Long, kind: String = "gps") {
+        fun send(stopIndex: Int, scheduledMs: Long, kind: String = "gps", observedAt: Long = now) {
             lastRiderReportAt = now
             scope.launch {
                 runCatching {
-                    HubClient.reportPosition(key, current.ref.line, stopIndex, detail.stops[stopIndex].name, scheduledMs, reporterId, kind = kind)
+                    HubClient.reportPosition(key, current.ref.line, stopIndex, detail.stops[stopIndex].name, scheduledMs, reporterId, kind = kind, observedAt = observedAt)
                 }.onFailure { Log.w(GPS_TAG, "report failed", it) }.getOrNull()?.let { pooled -> lastDetail = lastDetail?.copy(community = pooled) }
             }
         }
@@ -791,8 +797,8 @@ class TripTrackerService : Service() {
             stopDelay = delay
             passedDelay[left.stop] = delay
             redraw(current, detail)
-            // The hub takes "now" from its own clock, so shift the stop time by how long ago it left.
-            return send(left.stop, scheduled[left.stop] + (now - left.atMs), kind)
+            // When it left, not when this is sent (kept without data, it goes later with its moment).
+            return send(left.stop, scheduled[left.stop], kind, observedAt = left.atMs)
         }
         // Stopped at a stop after the boarding one (so the rider is on the bus): it arrived there.
         // The hub counts an early arrival as on time: the bus waits for its departure.
@@ -838,7 +844,7 @@ class TripTrackerService : Service() {
     /** "The bus is at stop [index] right now" ([leaving]: it is pulling out, the timetable's departure moment). */
     private fun reportPosition(index: Int, leaving: Boolean = false) {
         val current = trip ?: return
-        val detail = lastDetail ?: return
+        val detail = riderDetail ?: lastDetail ?: return
         val stop = detail.stops.getOrNull(index) ?: return
         val key = detail.communityKey ?: return
         // Buttons mode, or the question asked while the rider waits at the stop (any mode, EM-0033).
@@ -1069,6 +1075,8 @@ class TripTrackerService : Service() {
             }
             val fromHub = fetched?.takeIf { it.stops.isNotEmpty() && !it.fromOfflinePack }
             if (fromHub != null) { lastDetail = fromHub; fetchedAt = System.currentTimeMillis() }
+            // Without data (offline timetables, a bus heard nearby) this phone still measures on the trip's stops.
+            riderDetail = fromHub ?: fetched?.takeIf { it.fromOfflinePack && it.stops.isNotEmpty() && it.communityKey != null } ?: lastDetail
             // 2.19.0: no data: the bus is followed on what was known (its stops, its last delay) and this phone's own GPS,
             // or on a delay a phone nearby passed on (emHUB-signed). Before, following stood still and then ended.
             var detail = (fromHub ?: offlineDetail(current, fetched?.takeIf { it.fromOfflinePack && it.stops.isNotEmpty() }))?.let(::withLocalDelay)

@@ -25,6 +25,26 @@ class StopPassDetectorTest {
     }
 
     @Test
+    fun noFixForMinutes_thenFarOn_reportsNothingForThatStretch() {
+        // R 842: stood at Žiar, then no usable fix for 17 min, then out of the station: "departed" +17 min was made up.
+        val d = StopPassDetector()
+        d.onFix(0.9f, true, 0)
+        assertNull(d.onFix(1.01f, false, 10_000, atStop = true))
+        assertNull(d.onFix(1.8f, true, 1_030_000))
+        // driving on normally afterwards, the next stop is measured again
+        assertEquals(StopPass(2, 1_040_000L, stopped = false), d.onFix(2.2f, true, 1_050_000))
+    }
+
+    @Test
+    fun standingThroughAGap_stillLeavesWhenItMoves() {
+        val d = StopPassDetector()
+        d.onFix(0.9f, true, 0)
+        assertNull(d.onFix(1.01f, false, 10_000, atStop = true))
+        assertNull(d.onFix(1.02f, false, 400_000, atStop = true))
+        assertEquals(StopPass(1, 405_000L, stopped = true), d.onFix(1.3f, true, 410_000))
+    }
+
+    @Test
     fun movingWithinTheArea_thenStandingAgain_isNotLeaving() {
         // EM-0091: stops at the station point, pulls into its bay (still in the area), stands 7 min, leaves.
         val d = StopPassDetector()

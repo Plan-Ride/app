@@ -10,6 +10,7 @@ class PlanRideApp : Application() {
         // Never stops the app from starting (the Keystore once refused its key on an Android 10 phone).
         if (Demo.on) runCatching { Demo.seed(this) }
         com.ksjd.testem.offline.OfflineTimetables.init(this)
+        com.ksjd.testem.hub.HubClient.init(this)
         TransportModes.load(this)
     }
 }
