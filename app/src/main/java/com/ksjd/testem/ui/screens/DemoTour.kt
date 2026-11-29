@@ -47,6 +47,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.Bluetooth
+import androidx.compose.material.icons.outlined.SignalCellularAlt
+import androidx.compose.material.icons.outlined.SignalCellularOff
+import androidx.compose.material.icons.outlined.Verified
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.DirectionsBus
 import androidx.compose.material.icons.outlined.Euro
@@ -110,7 +114,7 @@ fun DemoStripOver() {
     val c = Demo.control.collectAsState().value
     DemoStrip(captionNow.collectAsState().value, Demo.touring.collectAsState().value, c.message.takeIf { it.isNotBlank() && c.messageStyle == "strip" })
 }
-private enum class Slide { Intro, Transfer, OwnJourney, Alerts, Watch, Values, Slovakia, Count, Try, Message }
+private enum class Slide { Intro, Transfer, OwnJourney, Alerts, Nearby, Watch, Values, Slovakia, Count, Try, Message }
 
 /**
  * The open day phone (Demo.kt): the app under a strip that says it is a demo and holds the tour's captions, so they
@@ -359,6 +363,7 @@ private suspend fun tour(
             caption("História jázd", "Kde ste cestovali, koľko ste minuli a kedy ste dobili kredit.", 5_500)
         },
         Step("alerts", "Upozornenia", 6_500) { show(Slide.Alerts) },
+        Step("nearby", "Meškania bez dát", 9_000) { show(Slide.Nearby) },
         Step("colors", "Vaše farby", 9_000) {
             app(); Demo.tab.value = AppTab.Account
             caption("Vaše farby", "Vyberte si tému alebo si nastavte vlastné farby celej aplikácie.", 8_500)
@@ -512,6 +517,11 @@ private fun SlideScreen(s: Slide) {
                     Title("Upozorní vás včas")
                     NotificationMockup()
                     Body("Keď autobus prichádza aj keď máte vystúpiť. Pravidelné jazdy začne sledovať sama.")
+                }
+                Slide.Nearby -> {
+                    Title("Bez dát? Pomôžu telefóny okolo")
+                    NearbyMockup()
+                    Body("Telefón s dátami pošle cez Bluetooth meškania autobusov okolo. Platí len to, čo podpísal Plan&Ride, a o vás sa neodošle nič.")
                 }
                 Slide.Watch -> {
                     Title("Z mobilu na hodinky")
@@ -699,6 +709,56 @@ private fun NotificationMockup() {
             }
             Icon(Icons.Outlined.DirectionsBus, null, tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.offset(x = maxWidth * along.value - 14.dp).size(28.dp).background(Color.White, CircleShape))
+        }
+    }
+}
+
+/**
+ * Delays over Bluetooth: waves leave the phone with data, the phone without data gets the signed delay and passes it on.
+ */
+@Composable
+private fun NearbyMockup() {
+    val wave by rememberInfiniteTransition(label = "wave").animateFloat(0f, 1f, infiniteRepeatable(tween(1_400, easing = LinearEasing)), label = "w")
+    var heard by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { delay(1_600); heard = true }
+    val primary = MaterialTheme.colorScheme.primary
+    @Composable fun Phone(modifier: Modifier, data: Boolean, content: @Composable () -> Unit) =
+        Box(modifier.size(120.dp, 200.dp).clip(RoundedCornerShape(20.dp)).background(Color(0xFF202124)).padding(6.dp)) {
+            Column(Modifier.fillMaxSize().clip(RoundedCornerShape(15.dp)).background(Color.White).padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(if (data) Icons.Outlined.SignalCellularAlt else Icons.Outlined.SignalCellularOff, null,
+                        tint = if (data) primary else Color.Gray, modifier = Modifier.size(16.dp))
+                    Text(if (data) "Dáta" else "Bez dát", color = Color.DarkGray, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 4.dp))
+                }
+                Spacer(Modifier.height(10.dp))
+                content()
+            }
+        }
+    BoxWithConstraints(Modifier.fillMaxWidth().height(220.dp)) {
+        Phone(Modifier.align(Alignment.CenterStart), true) {
+            Icon(Icons.Outlined.Bluetooth, null, tint = primary, modifier = Modifier.size(40.dp))
+            Text("Posiela", color = Color.DarkGray, style = MaterialTheme.typography.labelMedium)
+        }
+        // Three waves on their way between the phones.
+        val span = maxWidth - 240.dp
+        repeat(3) { i ->
+            val t = (wave + i / 3f) % 1f
+            Box(Modifier.align(Alignment.CenterStart).offset(x = 120.dp + span * t - 10.dp).size(20.dp).alpha(1f - t)
+                .border(3.dp, Color.White, CircleShape))
+        }
+        Phone(Modifier.align(Alignment.CenterEnd), false) {
+            AnimatedVisibility(heard, enter = fadeIn() + scaleIn(initialScale = 0.6f)) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.clip(RoundedCornerShape(6.dp)).background(primary).padding(horizontal = 7.dp, vertical = 2.dp)) {
+                        Text("10", color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    }
+                    Text("+4 min", color = Color(0xFFC5221F), fontSize = 24.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(top = 4.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.Verified, null, tint = Color(0xFF188038), modifier = Modifier.size(14.dp))
+                        Text("overené", color = Color(0xFF188038), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 3.dp))
+                    }
+                }
+            }
         }
     }
 }
