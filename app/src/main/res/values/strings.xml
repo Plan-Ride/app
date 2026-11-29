@@ -887,6 +887,7 @@ On the next screen, choose “Allow all the time”.</string>
     <string name="p2p_ask_done">Done</string>
     <string name="p2p_board_following">Following %1$s</string>
     <string name="p2p_offline_timetable">No data: times from the offline timetable</string>
+    <string name="p2p_offline_own_gps">No data: delay measured by your phone</string>
     <string name="p2p_status_none">Nothing from phones nearby yet</string>
     <string name="p2p_status_heard">Last heard from a phone nearby %1$d min ago</string>
     <string name="p2p_status_offered">Last passed on to a phone nearby %1$d min ago</string>

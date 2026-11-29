@@ -172,7 +172,7 @@ object HubClient {
         } catch (e: HubHttpException) {
             throw e // emHUB refused it: sending it again won't help
         } catch (e: IOException) {
-            keep(body) // no data: kept, sent with its moment when there is
+            keep("community/reports", body) // no data: kept, sent with its moment when there is
             throw e
         }
         sendKept()
@@ -203,15 +203,18 @@ object HubClient {
     }
 
     /** emHUB measures the delay at [observedAt]: it gets the report's age (this phone's clock may be off, its stopwatch isn't). */
-    private fun sendReport(body: JsonObject): JsonObject = post("community/reports", body.deepCopy().apply {
-        val at = remove("observedAt")?.asLong ?: System.currentTimeMillis()
-        addProperty("ageMs", (System.currentTimeMillis() - at).coerceAtLeast(0L))
-    })
+    private fun sendReport(body: JsonObject): JsonObject {
+        val sent = body.deepCopy()
+        val path = sent.remove("_path")?.asString ?: "community/reports"
+        val at = sent.remove("observedAt")?.asLong ?: System.currentTimeMillis()
+        sent.addProperty("ageMs", (System.currentTimeMillis() - at).coerceAtLeast(0L))
+        return post(path, sent)
+    }
 
-    private suspend fun keep(body: JsonObject) = keptLock.withLock {
+    private suspend fun keep(path: String, body: JsonObject) = keptLock.withLock {
         val file = keptFile ?: return@withLock
         runCatching {
-            file.appendText(body.toString() + "\n")
+            file.appendText(body.deepCopy().apply { addProperty("_path", path) }.toString() + "\n")
             val lines = file.readLines()
             if (lines.size > KEPT_MAX) file.writeText(lines.takeLast(KEPT_MAX).joinToString("\n", postfix = "\n"))
         }
@@ -263,10 +266,22 @@ object HubClient {
     }
 
     /** 2.17.0: how full the bus is, from a rider on it; returns what others see now. */
-    suspend fun reportCrowd(tripKey: String, reporter: String, level: Int): Crowd? = withContext(Dispatchers.IO) {
-        crowd(post("community/crowd", JsonObject().apply {
+    suspend fun reportCrowd(tripKey: String, reporter: String, level: Int, observedAt: Long = System.currentTimeMillis()): Crowd? = withContext(Dispatchers.IO) {
+        val body = JsonObject().apply {
             addProperty("tripKey", tripKey); addProperty("reporter", reporter); addProperty("level", level)
-        }))
+            addProperty("_path", "community/crowd"); addProperty("observedAt", observedAt)
+        }
+        val answer = try {
+            sendReport(body)
+        } catch (e: HubHttpException) {
+            throw e
+        } catch (e: IOException) {
+            // no data: kept like the delays, sent with its moment later; the rider sees their own tap meanwhile
+            keep("community/crowd", body)
+            return@withContext Crowd(level, 0)
+        }
+        sendKept()
+        crowd(answer)
     }
 
     /** GET /api/v1/timetable/[path] (stops, departures, trip, plan); blocking, call off the main thread. */

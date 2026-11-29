@@ -252,6 +252,7 @@ fun FollowCard(trip: TrackedTrip, view: FollowView?, now: Long, modifier: Modifi
                         val since = view.detail.offlineSinceMs
                         Text(
                             when {
+                                view.detail.positionSource == com.ksjd.testem.live.PositionSource.RiderGps -> stringResource(R.string.p2p_offline_own_gps)
                                 view.detail.positionSource == com.ksjd.testem.live.PositionSource.Nearby -> stringResource(R.string.p2p_heard)
                                 view.detail.fromOfflinePack -> stringResource(R.string.p2p_offline_timetable)
                                 else -> stringResource(R.string.p2p_offline, ((now - since) / 60_000L).toInt().coerceAtLeast(0))

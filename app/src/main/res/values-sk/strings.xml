@@ -903,6 +903,7 @@ Na ďalšej obrazovke zvoľte „Povoliť vždy“.</string>
     <string name="p2p_ask_done">Hotovo</string>
     <string name="p2p_board_following">Sledujete %1$s</string>
     <string name="p2p_offline_timetable">Bez dát: časy z offline cestovného poriadku</string>
+    <string name="p2p_offline_own_gps">Bez dát: meškanie meria váš telefón</string>
     <string name="p2p_status_none">Od telefónov v okolí zatiaľ nič</string>
     <string name="p2p_status_heard">Naposledy prijaté od telefónu v okolí pred %1$d min</string>
     <string name="p2p_status_offered">Naposledy posunuté telefónu v okolí pred %1$d min</string>

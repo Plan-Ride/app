@@ -356,6 +356,8 @@ class TripTrackerService : Service() {
      * and times; also for a bus heard from a phone nearby). Its measurements are kept and sent when there is data.
      */
     private var riderDetail: TripDetail? = null
+    /** This rider's own seats report, shown without data too (kept and sent later). */
+    private var myCrowd: com.ksjd.testem.hub.Crowd? = null
     /** EM-0110: the followed trip whose boarding was recorded (once per trip). */
     private var recordedRide: String? = null
     private var reportNote: String? = null
@@ -457,7 +459,7 @@ class TripTrackerService : Service() {
         }
         if (intent?.action == ACTION_CROWD) {
             val level = intent.getIntExtra("level", 0)
-            val key = lastDetail?.communityKey
+            val key = (riderDetail ?: lastDetail)?.communityKey
             val now = System.currentTimeMillis()
             // ponytail: a tap in the 20 s after the last one is dropped (a double tap is one report)
             if (level in 1..3 && key != null && now - crowdSentAt > 20_000L) {
@@ -473,7 +475,8 @@ class TripTrackerService : Service() {
                         return@launch
                     }
                     lastDetail = lastDetail?.copy(crowd = crowd)
-                    trip?.let { t -> lastDetail?.let { redraw(t, it) } }
+                    myCrowd = crowd
+                    trip?.let { t -> (lastDetail ?: riderDetail)?.let { redraw(t, it.copy(crowd = crowd)) } }
                 }
             }
             return START_NOT_STICKY
@@ -548,6 +551,7 @@ class TripTrackerService : Service() {
         localDelay = null
         lastDetail = null
         riderDetail = null
+        myCrowd = null
         reportNote = null
         herePressed = false
         leavingPressed = false
@@ -637,7 +641,8 @@ class TripTrackerService : Service() {
         if (fromPack == null && com.ksjd.testem.p2p.P2p.online(this)) return null
         val heard = com.ksjd.testem.p2p.P2pStore.about(current.ref)?.takeIf { it.atMs > fetchedAt }
         val base = known.copy(offlineSinceMs = if (known.fromOfflinePack) 0L else fetchedAt,
-            positionSource = if (known.positionSource.isLive) PositionSource.BusDelay else known.positionSource)
+            positionSource = if (known.positionSource.isLive) PositionSource.BusDelay else known.positionSource,
+            crowd = known.crowd ?: myCrowd)
         return heard?.let {
             base.withDelay(it.delaySeconds).copy(
                 positionSource = PositionSource.Nearby,
@@ -654,7 +659,9 @@ class TripTrackerService : Service() {
         // phone's own "arrived" report is newer, but counts an early bus as on time (it waits for its departure), and
         // the card fell back to "on time" at every stop.
         val mine = localFromGps && ridingBus && riderOffAt < 0 && System.currentTimeMillis() - at <= OWN_DELAY_MS
-        return if (mine || at >= communityAt) detail.withDelay(delay) else detail
+        // Measured by this phone's GPS: said so, also without data (the offline card said "times from the timetable").
+        return if (mine) detail.withDelay(delay).copy(positionSource = PositionSource.RiderGps)
+        else if (at >= communityAt) detail.withDelay(delay) else detail
     }
 
     /** Buttons for riders who chose them, on any bus whose position nobody knows live. */
