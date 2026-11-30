@@ -362,7 +362,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }.onSuccess { account ->
                 prefs.saveLastIdsAccount(account)
                 _idsState.update { it.copy(account = account, isLoading = false, offline = false, signedOut = false) }
-                com.ksjd.testem.reminders.Reminders.checkIdsCredit(app, account.credit)
+                com.ksjd.testem.reminders.Reminders.checkIdsCredit(app, account.credit,
+                    hasPass = account.tickets.any { it.valid && it.validToMs > System.currentTimeMillis() })
                 if (_idsState.value.qr == null) loadIdsQr(current, account)
             }.onFailure { error ->
                 _idsState.update { it.copy(isLoading = false, offline = error !is LoginRejectedException, signedOut = error is LoginRejectedException) }

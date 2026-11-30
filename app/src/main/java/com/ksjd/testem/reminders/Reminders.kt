@@ -64,11 +64,11 @@ object Reminders {
     /**
      * EM-0142: IDS BBSK's credit against the low-credit setting, each time the app reads the IDS account (signing in to
      * the IDS e-shop in the background isn't possible: it asks for a robot check every time). Not while regional buses are
-     * paid by bank card.
+     * paid by bank card. EM-0146: nor while a pass (the yearly ticket) is valid: credit doesn't matter then.
      */
-    fun checkIdsCredit(context: Context, credit: Double?) {
+    fun checkIdsCredit(context: Context, credit: Double?, hasPass: Boolean = false) {
         val prefs = CredentialsManager(context)
-        if (credit == null || !prefs.getLowCreditAlertsEnabled() || prefs.getBankCardRegion()) return
+        if (credit == null || !prefs.getLowCreditAlertsEnabled() || prefs.getBankCardRegion() || hasPass) return
         val key = "credit-ids"
         if (credit >= prefs.getLowCreditWarningThreshold()) return prefs.clearAlertsWithPrefix(key) // topped up: re-arm
         if (!prefs.markAlertSent(key)) return
@@ -84,7 +84,9 @@ object Reminders {
         val prefs = CredentialsManager(context)
         val now = System.currentTimeMillis()
         snapshot.cards.filter { it.snr.isNotBlank() }.forEach { card ->
-            if (prefs.getLowCreditAlertsEnabled() && !prefs.getBankCardCity()) {
+            // EM-0146: a valid period ticket on the card (city or intercity pass): its credit doesn't matter.
+            val pass = card.ticketValidTo.let { (if (it < 10_000_000_000L) it * 1000L else it) > now }
+            if (prefs.getLowCreditAlertsEnabled() && !prefs.getBankCardCity() && !pass) {
                 val credit = card.creditLastBalance
                 val threshold = prefs.getLowCreditWarningThreshold()
                 val key = "credit-${card.snr}"
