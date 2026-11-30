@@ -260,7 +260,8 @@ class LiveRepository(context: Context) {
             ?.let { com.ksjd.testem.TimetableService.parseTripUrl(it.routeUrl) }
         // Same trip, same stops: the stop numbers the rider gets on and off at carry over from where emHUB has it boarding.
         val url = found?.let { (realId, realFrom, _) ->
-            val start = realFrom ?: from
+            // EM-0147: the board's stop can be an earlier one of the trip; the offline timetables number stops like emHUB
+            val start = from ?: realFrom
             com.ksjd.testem.TimetableService.tripUrl(realId, start, if (start != null && from != null && to != null) start + (to - from) else to)
         }
         linked[ref.scheduleUrl] = url to System.currentTimeMillis()
@@ -482,6 +483,20 @@ class LiveRepository(context: Context) {
     private val fallbackCache = mutableMapOf<String, Pair<TripDetail?, Long>>()
 
     /**
+     * EM-0147: emHUB's board lists a trip once, at the first stop of it within its circle: for line 1 at Nám.SNP 14:37
+     * that was ul.Kozáčeka Centrum 14:35 (280 m away), and the rider got on there. The trip's own stop near theirs that
+     * leaves at the planned minute is where they get on; the board's stop only when none is.
+     */
+    private fun atPlannedStop(detail: TripDetail, lat: Double, lon: Double, plannedSecondOfDay: Int): TripDetail {
+        val minute = plannedSecondOfDay / 60 % (24 * 60)
+        val i = detail.stops.indexOfFirst { s ->
+            val at = java.time.Instant.ofEpochMilli(s.scheduledMs).atZone(zone)
+            at.hour * 60 + at.minute == minute && s.lat != null && s.lon != null && distanceMeters(lat, lon, s.lat, s.lon) <= 300
+        }
+        return if (i >= 0) detail.copy(boardingOrder = i + 1) else detail
+    }
+
+    /**
      * The same trip in the timetable: the same line leaving near the boarding stop at (almost)
      * the same time. Misses are retried after 10 min.
      */
@@ -500,7 +515,7 @@ class LiveRepository(context: Context) {
         val detail = segment?.let { s ->
             runCatching {
                 timetableTrip(TripRef(ref.line, 0, "", 0, ref.destination, scheduleUrl = s.routeUrl, serviceDate = s.serviceDate))
-            }.getOrElse { return null }.takeIf { it.stops.isNotEmpty() }
+            }.getOrElse { return null }.takeIf { it.stops.isNotEmpty() }?.let { atPlannedStop(it, stop.lat, stop.lon, ref.plannedSecondOfDay) }
         }
         synchronized(fallbackCache) { fallbackCache[key] = detail to System.currentTimeMillis() }
         return detail
