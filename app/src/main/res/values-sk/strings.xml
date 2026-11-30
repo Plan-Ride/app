@@ -927,4 +927,12 @@ Na ďalšej obrazovke zvoľte „Povoliť vždy“.</string>
     <string name="bug_video_remove">Odstrániť video</string>
     <string name="submit_images">Pridať snímky obrazovky (najviac 3)</string>
     <string name="submit_images_count">Snímky: %1$d z 3, ťuknutím pridáte ďalšie</string>
+    <string name="ids_zones_title">Zóny tejto Časovky</string>
+    <string name="ids_zones_hint">Počiatočná a koncová zóna, ktoré ste vybrali pri kúpe v e-shope. Plánovač potom upozorní len na cesty mimo jej zón.</string>
+    <string name="ids_zones_from">Počiatočná zóna</string>
+    <string name="ids_zones_to">Koncová zóna</string>
+    <string name="ids_zones_save">Uložiť</string>
+    <string name="ids_zones_offline">Zoznam zón potrebuje pripojenie. Skúste to znova s dátami.</string>
+    <string name="ids_zones_value">Zóny %1$d – %2$d</string>
+    <string name="ids_zones_unset">Ťuknite a nastavte jej zóny</string>
 </resources>

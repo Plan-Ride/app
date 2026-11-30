@@ -55,6 +55,19 @@ class FaresTest {
     }
 
     @Test
+    fun aCasovkaCoversOnlyBusesWithinItsZones() {
+        // EM-0146: a Časovka 650-250 permits these zones; the first bus stays inside them, the second leaves them.
+        val pass = setOf(250, 251, 267, 650, 655, 664, 665, 667, 668, 669, 680, 689)
+        val inside = region("7:00", 25).copy(zoneRoute = listOf(650, 655, 250))
+        val outside = region("9:00", 4, "60108").copy(zoneRoute = listOf(650, 300))
+        val covers = { s: TimetableSegment -> s.zoneRoute?.let { pass.containsAll(it) } ?: true }
+        val both = Fares.cost(tariffs, listOf(inside, outside), "student", false, true, regionCovers = covers)
+        assertEquals(41, both.idsCents) // only the bus outside the zones is paid
+        assertTrue(both.covered)
+        assertEquals(0, Fares.cost(tariffs, listOf(inside), "student", false, true, regionCovers = covers).idsCents)
+    }
+
+    @Test
     fun regionalBusesGoByUnits() {
         assertEquals(JourneyCost(0, 90, false), cost(region("7:00", 25)))
         // Two regional buses in a row ride on one ticket: 25 + 6 units.

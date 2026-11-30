@@ -104,7 +104,10 @@ object Fares {
      * (Zvolen: nothing, any number of changes; Banská Bystrica: 0,10 € for the first change, then a new ticket).
      */
     fun cost(tariffs: Map<String, Tariff>, segments: List<TimetableSegment>, category: String, cityPass: Boolean, regionPass: Boolean,
-             /** EM-0110: a city ticket from the card's history whose change may still be used. */ held: HeldTicket? = null): JourneyCost {
+             /** EM-0110: a city ticket from the card's history whose change may still be used. */ held: HeldTicket? = null,
+             /** EM-0146: which IDS BBSK buses the passes cover (a Časovka only its zones); null: all when [regionPass]. */
+             regionCovers: ((TimetableSegment) -> Boolean)? = null): JourneyCost {
+        val covers = regionCovers ?: { _ -> regionPass }
         var carried = held
         var sadzv = 0
         var ids = 0
@@ -139,7 +142,7 @@ object Fares {
             }
             tariff!!
             if (!tariff.flat) {
-                if (regionPass) { covered = true; return@forEach }
+                if (covers(s)) { covered = true; return@forEach }
                 if (tariff.columns[category] != "special" && s.units == null) unknown = true
                 if (region != null && region!!.id != tariff.id) closeRegion()
                 region = tariff

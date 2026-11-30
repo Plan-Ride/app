@@ -460,6 +460,16 @@ object HubClient {
         execute(Request.Builder().url("${BuildConfig.HUB_URL}/api/v1/fares").get()).toString()
     }
 
+    /** IDS BBSK: the zones permitted between two zones (a Časovka's); blocking, call off the main thread. */
+    fun idsZones(a: Int, b: Int): List<Int> =
+        execute(Request.Builder().url("${BuildConfig.HUB_URL}/api/v1/fares/zones?a=$a&b=$b").get()).getAsJsonArray("zones").map { it.asInt }
+
+    /** IDS BBSK's zones with their names, for picking a Časovka's (as on the e-shop). */
+    suspend fun idsZoneNames(): List<Pair<Int, String>> = withContext(Dispatchers.IO) {
+        execute(Request.Builder().url("${BuildConfig.HUB_URL}/api/v1/fares/zones").get()).getAsJsonArray("zones")
+            .map { it.asJsonArray.let { z -> z[0].asInt to z[1].asString } }
+    }
+
     suspend fun notices(): List<ServiceNotice> = withContext(Dispatchers.IO) {
         val root = execute(Request.Builder().url("${BuildConfig.HUB_URL}/api/v1/notices").get())
         root.getAsJsonArray("notices")?.map { it.asJsonObject }?.map { n ->

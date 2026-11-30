@@ -318,6 +318,7 @@ class TimetableService {
                 transferRuns = l.getAsJsonObject("transfer")?.get("runs")?.asInt ?: 0,
                 goesOnAs = l.getAsJsonArray("continues")?.map { it.asJsonObject.let { x -> x.str("line") to x.str("stop") } }?.ifEmpty { null },
                 tariff = l.str("tariff").ifBlank { null },
+                zoneRoute = l.getAsJsonArray("zoneRoute")?.map { it.asInt },
                 units = l.get("units")?.takeIf { it.isJsonPrimitive }?.asInt,
                 group = l.str("group").ifBlank { if (mode == "rail") "rail" else "bus" },
                 vehicle = mode.ifBlank { "bus" }

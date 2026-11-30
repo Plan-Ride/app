@@ -911,4 +911,12 @@ On the next screen, choose “Allow all the time”.</string>
     <string name="bug_video_remove">Remove video</string>
     <string name="submit_images">Add screenshots (up to 3)</string>
     <string name="submit_images_count">%1$d of 3 screenshots, tap to add more</string>
+    <string name="ids_zones_title">Zones of this Časovka</string>
+    <string name="ids_zones_hint">The start and end zone you chose when buying it on the e-shop. The planner then warns only for trips outside its zones.</string>
+    <string name="ids_zones_from">Start zone</string>
+    <string name="ids_zones_to">End zone</string>
+    <string name="ids_zones_save">Save</string>
+    <string name="ids_zones_offline">The list of zones needs a connection. Try again with data.</string>
+    <string name="ids_zones_value">Zones %1$d – %2$d</string>
+    <string name="ids_zones_unset">Tap to set its zones</string>
 </resources>

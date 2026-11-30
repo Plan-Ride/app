@@ -1,5 +1,6 @@
 package com.ksjd.testem.ui.screens
 
+import kotlinx.coroutines.launch
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.QrCode2
 import com.ksjd.testem.ui.components.NoticeTone
@@ -557,18 +558,38 @@ private fun IdsAccountDetails(ids: IdsState) {
     }
     val now = System.currentTimeMillis()
     val valid = account.tickets.filter { it.valid && (it.validToMs == 0L || it.validToMs > now) }
+    var pickingZones by remember { mutableStateOf<com.ksjd.testem.IdsTicket?>(null) }
+    var zonesShown by remember { mutableStateOf(0) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     SectionLabel(stringResource(R.string.account_validity))
     ListGroup {
         if (valid.isEmpty()) ListRow(stringResource(R.string.ids_no_ticket))
         valid.forEachIndexed { index, t ->
             if (index > 0) GroupDivider()
             val days = Format.daysUntil(t.validToMs)
+            // EM-0146: a Časovka covers only its zones; the e-shop doesn't show them after buying, so the rider sets them
+            val zonal = com.ksjd.testem.IdsPasses.isZonal(t)
+            val zones = if (zonal && zonesShown >= 0) com.ksjd.testem.IdsPasses.zones(context, t) else null
             ListRow(
                 title = t.name,
-                subtitle = stringResource(R.string.account_valid_range, Format.date(t.validFromMs), Format.date(t.validToMs)) + "\n" + t.identifier,
+                subtitle = stringResource(R.string.account_valid_range, Format.date(t.validFromMs), Format.date(t.validToMs)) + "\n" + t.identifier +
+                    (if (zonal) "\n" + (zones?.let { (a, b) -> stringResource(R.string.ids_zones_value, a, b) } ?: stringResource(R.string.ids_zones_unset)) else ""),
+                onClick = if (zonal) ({ pickingZones = t }) else null,
                 trailing = { Text(daysLeftText(days), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             )
         }
+    }
+    pickingZones?.let { t ->
+        CasovkaZonesDialog(
+            current = com.ksjd.testem.IdsPasses.zones(context, t),
+            onDismiss = { pickingZones = null },
+            onSave = { a, b ->
+                com.ksjd.testem.IdsPasses.setZones(context, t, a, b)
+                pickingZones = null
+                zonesShown++
+                scope.launch(kotlinx.coroutines.Dispatchers.IO) { com.ksjd.testem.IdsPasses.refresh(context, listOf(t)) }
+            }
+        )
     }
     SectionLabel(stringResource(R.string.ids_identifiers))
     ListGroup {
@@ -579,6 +600,57 @@ private fun IdsAccountDetails(ids: IdsState) {
                 subtitle = listOf(id.cardNumber, id.products.joinToString(", ")).filter { it.isNotBlank() }.joinToString("\n"),
                 trailing = { if (id.qrId != null) Icon(Icons.Outlined.QrCode2, stringResource(R.string.qr_code_content_desc)) }
             )
+        }
+    }
+}
+
+/** A Časovka's start and end zone, from IDS BBSK's list (as chosen when buying it on the e-shop). */
+@Composable
+private fun CasovkaZonesDialog(current: Pair<Int, Int>?, onDismiss: () -> Unit, onSave: (Int, Int) -> Unit) {
+    var all by remember { mutableStateOf<List<Pair<Int, String>>?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { runCatching { com.ksjd.testem.hub.HubClient.idsZoneNames() }.onSuccess { all = it }.onFailure { failed = true } }
+    var from by remember { mutableStateOf(current?.first) }
+    var to by remember { mutableStateOf(current?.second) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.ids_zones_title)) },
+        text = {
+            Column {
+                Text(stringResource(R.string.ids_zones_hint), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val list = all
+                when {
+                    list != null -> {
+                        ZonePicker(stringResource(R.string.ids_zones_from), list, from) { from = it }
+                        ZonePicker(stringResource(R.string.ids_zones_to), list, to) { to = it }
+                    }
+                    failed -> Text(stringResource(R.string.ids_zones_offline), modifier = Modifier.padding(top = 12.dp))
+                    else -> androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 16.dp))
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = from != null && to != null, onClick = { onSave(from!!, to!!) }) { Text(stringResource(R.string.ids_zones_save)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }
+    )
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun ZonePicker(label: String, zones: List<Pair<Int, String>>, picked: Int?, onPick: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    androidx.compose.material3.ExposedDropdownMenuBox(expanded = open, onExpandedChange = { open = it }, modifier = Modifier.padding(top = 12.dp)) {
+        androidx.compose.material3.OutlinedTextField(
+            value = zones.firstOrNull { it.first == picked }?.let { "${it.first} ${it.second}" }.orEmpty(),
+            onValueChange = {}, readOnly = true, label = { Text(label) }, singleLine = true,
+            trailingIcon = { androidx.compose.material3.ExposedDropdownMenuDefaults.TrailingIcon(open) },
+            modifier = Modifier.menuAnchor().fillMaxWidth()
+        )
+        ExposedDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            zones.forEach { (code, name) ->
+                androidx.compose.material3.DropdownMenuItem(text = { Text("$code $name") }, onClick = { onPick(code); open = false })
+            }
         }
     }
 }

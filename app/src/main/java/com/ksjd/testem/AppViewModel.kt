@@ -364,6 +364,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 _idsState.update { it.copy(account = account, isLoading = false, offline = false, signedOut = false) }
                 com.ksjd.testem.reminders.Reminders.checkIdsCredit(app, account.credit,
                     hasPass = account.tickets.any { it.valid && it.validToMs > System.currentTimeMillis() })
+                // a Časovka's permitted zones, kept for the planner's price (EM-0146)
+                viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { IdsPasses.refresh(app, account.tickets) }
                 if (_idsState.value.qr == null) loadIdsQr(current, account)
             }.onFailure { error ->
                 _idsState.update { it.copy(isLoading = false, offline = error !is LoginRejectedException, signedOut = error is LoginRejectedException) }

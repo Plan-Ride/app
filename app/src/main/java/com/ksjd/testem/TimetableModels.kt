@@ -43,6 +43,8 @@ data class TimetableSegment(
     /** 2.18.0: the price list this bus goes by (emHUB's fares) and, for IDS BBSK, the tariff units of this ride. Null: no price known. */
     val tariff: String? = null,
     val units: Int? = null,
+    /** IDS BBSK: the zones this ride may pass through (Appendix 7); a Časovka covers it when they're all its own. */
+    val zoneRoute: List<Int>? = null,
     /** 2.18.0: "bus" (between towns), "city" (city transport) or "rail"; and the vehicle ("bus", "tram", "trolleybus", "rail"). */
     val group: String = "bus",
     val vehicle: String = "bus"

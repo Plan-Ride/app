@@ -885,10 +885,11 @@ private fun fareNote(
     val passes = ids?.tickets.orEmpty().filter { it.valid && it.validToMs > now }
     val cityPass = card?.ticketValidTo?.let { (if (it < 10_000_000_000L) it * 1000L else it) > now } == true
     val category = com.ksjd.testem.Fares.category(listOfNotNull(card?.cardTypeName) + ids?.tickets.orEmpty().map { it.name })
-    // ponytail: any valid IDS BBSK season ticket counts as covering the regional buses (a Sieťovka does; a Časovka
-    // only its zones, which the e-shop page doesn't list), and a valid SAD Zvolen one as covering both cities.
+    // EM-0146: a Sieťovka covers every regional bus, a Časovka the zones permitted between its two (IdsPasses); a valid
+    // SAD Zvolen season ticket counts as covering both cities.
     val held = com.ksjd.testem.Fares.heldTicket(tariffs, rides, now)
-    val cost = com.ksjd.testem.Fares.cost(tariffs, connection.segments, category, cityPass, passes.isNotEmpty(), held)
+    val cost = com.ksjd.testem.Fares.cost(tariffs, connection.segments, category, cityPass, passes.isNotEmpty(), held,
+        regionCovers = com.ksjd.testem.IdsPasses.covers(context, ids?.tickets.orEmpty(), now))
     val price = when {
         cost.totalCents == 0 && cost.covered -> context.getString(R.string.fare_covered)
         cost.totalCents == 0 -> null
