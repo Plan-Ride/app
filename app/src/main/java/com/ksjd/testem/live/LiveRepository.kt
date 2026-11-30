@@ -241,6 +241,32 @@ class LiveRepository(context: Context) {
 
     private val timetable = com.ksjd.testem.TimetableService()
 
+    /** Offline planner trip link -> emHUB's link of the same trip (or a miss and when it was looked for). */
+    private val linked = java.util.concurrent.ConcurrentHashMap<String, Pair<String?, Long>>()
+
+    /**
+     * EM-0145: a bus followed from an offline planner result, once there is data again: emHUB's same trip (found on the
+     * board at its stop by line and minute), so its live delay comes back. Other links as they are; without data the
+     * board throws and the offline timetable carries on.
+     */
+    private fun onlineUrl(ref: TripRef): String {
+        val (id, from, to) = com.ksjd.testem.TimetableService.parseTripUrl(ref.scheduleUrl) ?: return ref.scheduleUrl
+        if (!id.startsWith("offline:") || ref.plannedSecondOfDay < 0) return ref.scheduleUrl
+        linked[ref.scheduleUrl]?.let { (url, at) -> if (url != null || System.currentTimeMillis() - at < 5 * 60_000L) return url ?: ref.scheduleUrl }
+        val off = com.ksjd.testem.offline.OfflineTimetables.tripDetail(ref) ?: return ref.scheduleUrl
+        val board = off.stops.getOrNull((off.boardingOrder ?: 1) - 1) ?: return ref.scheduleUrl
+        val (lat, lon) = (board.lat ?: return ref.scheduleUrl) to (board.lon ?: return ref.scheduleUrl)
+        val found = timetable.findTrip(lat, lon, ref.line, ref.plannedSecondOfDay / 60 % (24 * 60))
+            ?.let { com.ksjd.testem.TimetableService.parseTripUrl(it.routeUrl) }
+        // Same trip, same stops: the stop numbers the rider gets on and off at carry over from where emHUB has it boarding.
+        val url = found?.let { (realId, realFrom, _) ->
+            val start = realFrom ?: from
+            com.ksjd.testem.TimetableService.tripUrl(realId, start, if (start != null && from != null && to != null) start + (to - from) else to)
+        }
+        linked[ref.scheduleUrl] = url to System.currentTimeMillis()
+        return url ?: ref.scheduleUrl
+    }
+
     /**
      * The trip with the best known position. Sources, best first: a rider's phone on the
      * bus (community "gps"), the bus's own GPS (fresh and on the route), riders' taps,
@@ -249,7 +275,7 @@ class LiveRepository(context: Context) {
     suspend fun getTrip(ref: TripRef): TripDetail = withContext(Dispatchers.IO) {
         val base = when {
             // 2.19.0: no data (a bus heard from a phone nearby): its stops and times from the offline timetables.
-            ref.isScheduleOnly -> runCatching { withCityBus(ref, timetableTrip(ref)) }.getOrElse { failure ->
+            ref.isScheduleOnly -> runCatching { withCityBus(ref, timetableTrip(ref.copy(scheduleUrl = onlineUrl(ref)))) }.getOrElse { failure ->
                 if (failure is kotlinx.coroutines.CancellationException) throw failure
                 com.ksjd.testem.offline.OfflineTimetables.tripDetail(ref) ?: throw failure
             }
