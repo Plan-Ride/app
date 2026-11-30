@@ -82,6 +82,18 @@ class OfflineSearchTest {
         assertEquals(listOf("Bus 7", "Bus 9"), found.segments.map { it.line })
     }
 
+    @Test fun anOfflinePlannerBusCanBeFollowed() {
+        // EM-0145: offline results had no trip link, so no stops and no follow button; their link finds the same trip again.
+        val leg = OfflineTimetables.searchPack(pack, setOf(1), setOf(2), at(8, 12), changeMin = 2).first().segments.first()
+        assertEquals("Bus 3", leg.line)
+        val ref = com.ksjd.testem.live.scheduledTripRef(leg, "3")!!
+        assertEquals(s(8, 15), ref.plannedSecondOfDay)
+        assertEquals("x", ref.fromStation)
+        val trip = OfflineTimetables.tripIn(pack, ref)!!
+        assertEquals(listOf("X", "Y"), trip.stops.map { it.name })
+        assertEquals(1, trip.boardingOrder)
+    }
+
     @Test fun aBusHeardNearbyIsFoundOffline() {
         // 2.19.0: line 4 from Y (its first stop) at 8:25 today, as a phone nearby passed it on: its stops and times.
         val ref = com.ksjd.testem.live.TripRef("4", 0L, "", 0, "B", scheduleUrl = com.ksjd.testem.TimetableService.tripUrl("feed:4:x", 0, null),

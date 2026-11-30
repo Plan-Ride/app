@@ -314,7 +314,11 @@ object OfflineTimetables {
                 operatorName = p.operators[l.trip],
                 departureTime = clock(departure(p, l)), departureStop = p.names[p.stops[l.trip][l.on]],
                 arrivalTime = clock(arrival(p, l)), arrivalStop = p.names[p.stops[l.offTrip][l.off]],
-                serviceDate = l.date.toString(), goesOnAs = goesOn.ifEmpty { null }
+                serviceDate = l.date.toString(), goesOnAs = goesOn.ifEmpty { null },
+                // EM-0145: a link like emHUB's, so the stops open and the bus can be followed without data (tripIn finds it
+                // again by its stop number, departure second and station)
+                routeUrl = com.ksjd.testem.TimetableService.tripUrl("offline:$line", l.on, l.off) +
+                    "&t=${p.times[l.trip][l.on]}&st=" + java.net.URLEncoder.encode(p.ids[p.stops[l.trip][l.on]], "UTF-8")
             )
         }
         val minutes = ((arrival(p, legs.last()) - departure(p, legs.first())) / 60).toInt()

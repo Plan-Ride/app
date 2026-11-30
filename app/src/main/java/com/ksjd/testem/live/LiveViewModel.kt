@@ -127,6 +127,8 @@ fun draftLeg(sheet: TripSheetState, detail: TripDetail): DraftLeg {
 /** A planner bus as a timetable trip: stops, times and the user's stops come from its trip link. */
 fun scheduledTripRef(segment: TimetableSegment, line: String): TripRef? {
     if (segment.routeUrl.isBlank() || segment.routeUrl.startsWith("sadzv:")) return null
+    // EM-0145: an offline planner trip says where and when it leaves, for finding it in the offline timetables
+    val params = segment.routeUrl.substringAfter('?', "").split('&').associate { it.substringBefore('=') to it.substringAfter('=', "") }
     return TripRef(
         line = line,
         lineId = 0L,
@@ -134,7 +136,9 @@ fun scheduledTripRef(segment: TimetableSegment, line: String): TripRef? {
         tripNumber = 0,
         destination = segment.arrivalStop.split(",").map { it.trim() }.filter { it.isNotEmpty() }.joinToString(", "),
         scheduleUrl = segment.routeUrl,
-        serviceDate = segment.serviceDate
+        serviceDate = segment.serviceDate,
+        plannedSecondOfDay = params["t"]?.toIntOrNull() ?: -1,
+        fromStation = params["st"]?.let { java.net.URLDecoder.decode(it, "UTF-8") }
     )
 }
 
