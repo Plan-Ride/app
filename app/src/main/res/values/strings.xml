@@ -564,8 +564,8 @@ On the next screen, choose “Allow all the time”.</string>
     <!-- Update for every release (shown once after updating, when the user opted in). -->
     <string name="planner_goes_on_as">Stay on, goes on as %1$s</string>
     <string name="track_goes_on_as">Goes on as line %1$s: stay on</string>
-    <string name="whats_new_version" translatable="false">2.19.0</string>
-    <string name="whats_new_body">• No data? Plan&amp;Ride keeps following your bus on what it last knew and your own GPS, and says so on the card.\n• Help phones without data nearby (Settings): over Bluetooth your phone passes on bus delays, how full buses are, and the nearest stop\'s departures with notices. A phone without data passes them on too, so one phone with data can reach a whole bus.\n• Without data, ask phones around for any stop\'s departures: two other stops are asked with it, so nobody knows which you want.\n• Only what Plan&amp;Ride signed counts, and nothing about you is sent.\n• Share a whole journey with its changes, also before it starts, and see every bus\'s stops.</string>
+    <string name="whats_new_version" translatable="false">2.20.0</string>
+    <string name="whats_new_body">• At a bus station, the platform shows big on the follow card and in the notification, with a walk there. Zvolen and Banská Bystrica bus stations have the platform of every SAD Zvolen bus.\n• Got on the wrong bus? If you drive away from your bus\'s route right after your stop, Plan&amp;Ride tells you.\n• Following without looking (Settings): each next stop said aloud, and the card in large text.\n• \"Leave by\" moves with a bus that is late most days, rainy days too.\n• Before you board: the ticket price, and a warning when your credit is too low or your pass doesn\'t cover the trip.\n• A change that won\'t work says what to take instead.</string>
     <string name="topup_button">Add credit</string>
     <string name="topup_title">Add credit to your card</string>
     <string name="topup_card">Card %1$s · credit now %2$s</string>
@@ -611,6 +611,24 @@ On the next screen, choose “Allow all the time”.</string>
     <string name="ticket_auto_switch_hint">While following a bus: SAD Zvolen for city buses in Banská Bystrica and Zvolen, IDS BBSK for regional buses</string>
     <string name="ticket_default">Ticket shown first</string>
     <string name="ticket_default_change">Change</string>
+    <string name="follow_walk_there">Walk there</string>
+    <string name="wrong_bus_title">Is this line %1$s?</string>
+    <string name="wrong_bus_body">You are moving away from line %1$s\'s route. Check the number on the bus.</string>
+    <string name="spoken_next">Next stop: %1$s</string>
+    <string name="spoken_get_off">Get off at the next stop: %1$s</string>
+    <string name="spoken_stops_switch">Say each stop aloud</string>
+    <string name="spoken_stops_hint">While you follow a bus and ride it, the phone says the next stop, and when to get off.</string>
+    <string name="large_follow_switch">Large text on the followed bus</string>
+    <string name="large_follow_hint">Bigger countdown, next stop and platform on the home screen card.</string>
+    <string name="ticket_price">Ticket: %1$s</string>
+    <string name="ticket_alert_title">Ticket for line %1$s</string>
+    <string name="ticket_buy_single">If you can\'t top up in time, buy a single ticket from the driver.</string>
+    <string name="fare_pass_partial">Your pass doesn\'t cover all of this journey: part of it is outside its zones.</string>
+    <string name="history_holiday_workdays">school holiday workdays</string>
+    <string name="history_rainy">, rainy days</string>
+    <string name="leave_by_usual"> (usually %1$d min late%2$s)</string>
+    <string name="transfer_rescue">Instead: line %1$s at %2$s%3$s, there at %4$s.</string>
+    <string name="transfer_rescue_platform"> from platform %1$s</string>
     <string name="transfer_risk_title">You may miss line %1$s</string>
     <string name="transfer_risk_body">This bus is about %1$d min late: at %2$s around %3$s, but line %4$s leaves at %5$s. Tap to see other ways from there.</string>
     <string name="transfer_risk_body_train">This train is about %1$d min late: at %2$s around %3$s, but line %4$s leaves at %5$s. Tap to see other ways from there.</string>

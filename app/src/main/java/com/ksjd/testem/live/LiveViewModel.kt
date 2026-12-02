@@ -87,7 +87,8 @@ private fun plannerTripAt(segment: TimetableSegment, line: String): TrackedTrip?
         destination = segment.arrivalStop,
         serviceDate = segment.serviceDate,
         fromStopId = live.stopId,
-        plannedSecondOfDay = live.plannedSecondOfDay
+        plannedSecondOfDay = live.plannedSecondOfDay,
+        timetableUrl = live.timetable
     )
     return TrackedTrip(ref, listOfNotNull(live.boardingPlatformId.takeIf { it != 0 }), live.alightOrder.takeIf { it != 0 })
 }

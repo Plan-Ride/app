@@ -218,6 +218,11 @@ fun PlannerScreen(
                     onReplace = { viewModel.replaceConnection(connection, it) },
                     onOpenStop = onOpenStop,
                     onOpenTrip = { segment, line ->
+                        // 2.20: a bus followed from here gets the journey's price and warning before boarding.
+                        if (connection.segments.firstOrNull() == segment) {
+                            val f = fareNote(fareContext, tariffs, connection, fareTicket.selectedCard, fareIds.account, cityRides)
+                            TripTracking.plannedFare.value = TripTracking.PlannedFare(line, f.first, f.second)
+                        }
                         viewModel.openedPlannerLeg(connection, connection.segments.indexOf(segment))
                         onOpenTrip(segment, line)
                     }
@@ -809,7 +814,13 @@ private fun ConnectionCard(
                 } else {
                     // EM-0111: tonal, not the blue of the bus plates and pictograms above it.
                     androidx.compose.material3.FilledTonalButton(
-                        onClick = { withNotifications { haptic(Haptics.CONFIRM); TripTracking.startJourney(context, legs) } },
+                        onClick = {
+                            withNotifications {
+                                haptic(Haptics.CONFIRM)
+                                TripTracking.plannedFare.value = TripTracking.PlannedFare(legs.first().ref.line, fare.first, fare.second)
+                                TripTracking.startJourney(context, legs)
+                            }
+                        },
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth().padding(end = 12.dp, top = 8.dp)
                     ) { Text(stringResource(R.string.journey_follow)) }
@@ -901,6 +912,8 @@ private fun fareNote(
         if (!bankCard && credit != null && cents > Math.round(credit * 100)) context.getString(R.string.fare_short, context.getString(name),
             com.ksjd.testem.ui.Format.money(credit), com.ksjd.testem.ui.Format.money(cents / 100.0)) else null
     val warning = listOfNotNull(
+        // 2.20: a Casovka or Sietovka held, yet a regional bus on the journey costs: it is outside the pass's zones.
+        context.getString(R.string.fare_pass_partial).takeIf { passes.isNotEmpty() && cost.idsCents > 0 },
         short(R.string.wallet_sadzv, card?.creditLastBalance, cost.sadzvCents, prefs.getBankCardCity()),
         short(R.string.wallet_ids, ids?.credit, cost.idsCents, prefs.getBankCardRegion())
     ).joinToString("\n").ifBlank { null }

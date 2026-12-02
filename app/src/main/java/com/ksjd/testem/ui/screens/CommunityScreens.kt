@@ -240,6 +240,19 @@ fun CommunitySettings() {
             onClick = { predict = !predict; prefs.savePredictShift(predict) },
             trailing = { Switch(predict, { predict = it; prefs.savePredictShift(it) }) })
     }
+    // 2.20: following without looking: each stop said aloud, and the card in large text.
+    var spoken by remember { mutableStateOf(prefs.getSpokenStops()) }
+    var large by remember { mutableStateOf(prefs.getLargeFollow()) }
+    Spacer(Modifier.height(8.dp))
+    ListGroup {
+        ListRow(stringResource(R.string.spoken_stops_switch), subtitle = stringResource(R.string.spoken_stops_hint),
+            onClick = { spoken = !spoken; prefs.saveSpokenStops(spoken) },
+            trailing = { Switch(spoken, { spoken = it; prefs.saveSpokenStops(it) }) })
+        GroupDivider()
+        ListRow(stringResource(R.string.large_follow_switch), subtitle = stringResource(R.string.large_follow_hint),
+            onClick = { large = !large; prefs.saveLargeFollow(large) },
+            trailing = { Switch(large, { large = it; prefs.saveLargeFollow(it) }) })
+    }
     Text(
         stringResource(R.string.privacy_catch_body),
         style = MaterialTheme.typography.bodyMedium,

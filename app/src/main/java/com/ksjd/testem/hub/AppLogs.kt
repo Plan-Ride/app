@@ -61,6 +61,16 @@ object AppLogs {
         }
         // 2.19.0: phones without data nearby (Bluetooth LE, Nearby): the state now and the recent events.
         append("\n--- nearby phones ---\n").append(runCatching { com.ksjd.testem.p2p.P2pLog.report(context) }.getOrElse { "unavailable: ${it.message}\n" })
+        // 2.20.0: the settings that change what following does, so a report says which were on.
+        runCatching {
+            val prefs = com.ksjd.testem.CredentialsManager(context)
+            val fare = com.ksjd.testem.live.TripTracking.plannedFare.value
+            append("\n--- follow settings ---\nspoken stops ${prefs.getSpokenStops()}, large text ${prefs.getLargeFollow()}, " +
+                "leave-by usual delay ${prefs.getPredictShift()}, alert ${prefs.getArrivalAlertMinutes()} min, " +
+                "planned fare ${fare?.let { "${it.line}: ${it.price}${if (it.warning != null) " + warning" else ""}" } ?: "none"}\n")
+        }
+        // 2.20.0: following's own lines on their own (widget and system noise pushes them out of the last 1500 lines below).
+        append("\n--- follow log ---\n").append(scrub(logcat("-s", "Follow220:*", "LeaveBy:*", "RiderGps:*")).takeLast(30_000)).append('\n')
         append("\n--- logcat (this app only) ---\n")
         // All of this app's processes, not only the current one: after a crash the app restarts as a new process,
         // and the lines leading up to the crash belong to the old one. Apps only ever see their own lines.

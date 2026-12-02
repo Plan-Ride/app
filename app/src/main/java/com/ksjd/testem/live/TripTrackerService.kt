@@ -285,6 +285,13 @@ object TripTracking {
         _view.value = view
     }
 
+    /**
+     * 2.20: the price and payment warning the planner showed for the journey being followed (its first bus's [line]), for the
+     * "before you board" alert. ponytail: kept in memory only, so after the app is killed the alert just doesn't come.
+     */
+    data class PlannedFare(val line: String, val price: String?, val warning: String?)
+    val plannedFare = MutableStateFlow<PlannedFare?>(null)
+
     /** Follows [legs] as one journey: each bus until its stop, then the next one. */
     fun startJourney(context: Context, legs: List<TrackedTrip>) {
         val first = legs.firstOrNull() ?: return
@@ -591,6 +598,7 @@ class TripTrackerService : Service() {
     }
 
     override fun onDestroy() {
+        tts?.shutdown()
         stopRiderTracking()
         scope.cancel()
         TripTracking.set(this@TripTrackerService, null)
@@ -715,6 +723,46 @@ class TripTrackerService : Service() {
         }.onFailure { Log.w(GPS_TAG, "location updates refused", it) }
     }
 
+    /** 2.20: fixes in a row moving at vehicle speed far off the followed bus's route, and when the rider was last at their stop. */
+    private var offRouteFixes = 0
+    private var loggedPlatform = ""
+    private var seenAtBoardingAt = 0L
+
+    /**
+     * 2.20: "Am I on the right bus?" Just after standing at their stop, the phone drives away far from this line's route:
+     * likely another line from the same stop. Said once per bus.
+     */
+    private fun checkWrongBus(fix: android.location.Location, offMeters: Double?) {
+        val fast = fix.hasSpeed() && fix.speed >= WRONG_BUS_MPS
+        offRouteFixes = if (fast && (offMeters ?: 0.0) > WRONG_BUS_M) offRouteFixes + 1 else 0
+        if (offRouteFixes > 0) Log.i(F_TAG, "wrong bus? off route %.0f m at %.1f m/s, %d in a row, at the stop %s".format(offMeters ?: -1.0, fix.speed, offRouteFixes,
+            if (seenAtBoardingAt == 0L) "never" else "${(System.currentTimeMillis() - seenAtBoardingAt) / 1000} s ago"))
+        if (offRouteFixes < WRONG_BUS_FIXES || seenAtBoardingAt == 0L || System.currentTimeMillis() - seenAtBoardingAt > 30 * 60_000L) return
+        val line = trip?.ref?.line ?: return
+        notifyAlert("wrong_bus", getString(R.string.wrong_bus_title, line), getString(R.string.wrong_bus_body, line))
+    }
+
+    /** 2.20: the spoken mode's voice, made when first needed. */
+    private var tts: android.speech.tts.TextToSpeech? = null
+    private var spokenNext = -1
+
+    /** 2.20: on board, each next stop said aloud once ("Get off at the next stop" for the rider's own). */
+    private fun speakStops(p: TripProgress) {
+        if (!p.onBoard || !prefs.getSpokenStops()) return
+        val name = p.nextStopName ?: return
+        if (p.shownNextIndex == spokenNext) return
+        spokenNext = p.shownNextIndex
+        val text = getString(if (p.shownNextIndex == p.alightIndex) R.string.spoken_get_off else R.string.spoken_next, name)
+        tts?.let { Log.i(F_TAG, "spoken: stop ${p.shownNextIndex} (alight ${p.alightIndex}) result ${it.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "stop")}"); return }
+        tts = android.speech.tts.TextToSpeech(this) { status ->
+            if (status != android.speech.tts.TextToSpeech.SUCCESS) return@TextToSpeech Log.w(F_TAG, "spoken: text-to-speech failed to start ($status)").let { }
+            val locale = resources.configuration.locales[0]
+            Log.i(F_TAG, "spoken: voice ready, $locale availability ${tts?.isLanguageAvailable(locale)}, engine ${tts?.defaultEngine}")
+            tts?.language = locale
+            tts?.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "stop")
+        }
+    }
+
     private fun stopRiderTracking() {
         val listener = riderListener ?: return
         runCatching { getSystemService(android.location.LocationManager::class.java)?.removeUpdates(listener) }
@@ -742,7 +790,9 @@ class TripTrackerService : Service() {
         val (index, meters) = RoutePosition.snap(fix.latitude, fix.longitude, coords, RoutePosition.RIDER_GPS_MAX_M, p.position, routeRoads)
             ?: return RoutePosition.snap(fix.latitude, fix.longitude, coords, Double.MAX_VALUE, roads = routeRoads).let { nearest ->
                 Log.i(GPS_TAG, "fix: off the route, nearest %.0f m at stop %.1f".format(nearest?.second ?: -1.0, nearest?.first ?: -1f))
+                checkWrongBus(fix, nearest?.second)
             }
+        offRouteFixes = 0
         val boarding = (p.boardingIndex ?: 0).toFloat()
         // A standing bus still sends fixes (no minimum distance), so a low speed means it stopped.
         val moving = if (fix.hasSpeed()) fix.speed >= MOVING_MPS else lastRiderIndex >= 0f && index > lastRiderIndex + 0.05f
@@ -791,6 +841,7 @@ class TripTrackerService : Service() {
             redraw(current, detail)
             return
         }
+        if (atBoarding) seenAtBoardingAt = now
         if (waitingAtStop && (moving || !atBoarding)) waitingAtStop = false
         // Left (after standing there) or drove past a stop: the exact delay there (timetable times are departures).
         val left = stopPass.onFix(index, moving, now, atStop)?.takeIf { it.stop >= boarding.toInt() && it.stop <= detail.stops.lastIndex }
@@ -1193,6 +1244,7 @@ class TripTrackerService : Service() {
         val nextLate = com.ksjd.testem.p2p.P2pStore.about(next.ref)?.delaySeconds?.coerceAtLeast(0) ?: 0
         val departure = date.atStartOfDay(com.ksjd.testem.SK_ZONE).toInstant().toEpochMilli() + (next.ref.plannedSecondOfDay + nextLate) * 1000L
         if (arrival + com.ksjd.testem.TimetableService.changeMinutes * 60_000L <= departure) return
+        if ("transfer_risk_asking" in alertsSent) return
         val changeStop = p.alightStopName ?: stop.name
         val end = current.nextLegs.last().let { it.toStop ?: it.ref.destination }
         val replan = PendingIntent.getActivity(
@@ -1202,12 +1254,22 @@ class TripTrackerService : Service() {
                 .putExtra(TripTracking.EXTRA_REPLAN_AT, arrival),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        notifyAlert(
-            "transfer_risk", getString(R.string.transfer_risk_title, next.ref.line),
-            getString(kindText(trip?.ref?.line, R.string.transfer_risk_body, R.string.transfer_risk_body_train), (detail.delaySeconds ?: 0) / 60, changeStop,
-                com.ksjd.testem.ui.Format.clock(arrival), next.ref.line, com.ksjd.testem.ui.Format.clock(departure)),
-            tap = replan
-        )
+        val body = getString(kindText(trip?.ref?.line, R.string.transfer_risk_body, R.string.transfer_risk_body_train), (detail.delaySeconds ?: 0) / 60, changeStop,
+            com.ksjd.testem.ui.Format.clock(arrival), next.ref.line, com.ksjd.testem.ui.Format.clock(departure))
+        alertsSent.add("transfer_risk_asking")
+        // 2.20: the way that still works, asked right away, so the alert says what to take instead (no data: the alert alone)
+        scope.launch {
+            val way = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                com.ksjd.testem.TimetableService().nextWay(changeStop, end, arrival + com.ksjd.testem.TimetableService.changeMinutes * 60_000L)
+            }
+            val first = way?.segments?.firstOrNull()
+            Log.i(F_TAG, "change at $changeStop breaks (late ${(detail.delaySeconds ?: 0) / 60} min, ${next.ref.line} at ${com.ksjd.testem.ui.Format.clock(departure)}): " +
+                (if (first == null) "no other way found (offline or none)" else "instead ${first.line} at ${first.departureTime} platform '${first.departurePlatform}', arrives ${way.arrivalTime}"))
+            val instead = if (way != null && first != null) "\n" + getString(R.string.transfer_rescue, first.line, first.departureTime,
+                first.departurePlatform.takeIf { it.isNotBlank() }?.let { getString(R.string.transfer_rescue_platform, it) }.orEmpty(),
+                way.arrivalTime) else ""
+            notifyAlert("transfer_risk", getString(R.string.transfer_risk_title, next.ref.line), body + instead, tap = replan)
+        }
     }
 
     /** "Then bus 101 → Krupina" on a journey with changes. */
@@ -1218,6 +1280,7 @@ class TripTrackerService : Service() {
 
     private fun sendAlerts(trip: TrackedTrip, p: TripProgress) {
         val line = trip.ref.line
+        speakStops(p)
         // EM-0110: a city bus that left the rider's stop with them on it: when its ticket was bought, for the planner.
         if (p.onBoard && p.boardingIndex != null && p.boardingExpectedMs > 0) {
             com.ksjd.testem.Fares.cityTown(line, p.boardingStopName)?.let { town ->
@@ -1226,6 +1289,12 @@ class TripTrackerService : Service() {
             }
         }
         val lead = prefs.getArrivalAlertMinutes()
+        // 2.20: before boarding, what the planner said about paying: a credit too low, a pass that doesn't cover it.
+        val fare = TripTracking.plannedFare.value?.takeIf { it.line == line }
+        if (!p.onBoard && fare?.warning != null && "ticket" !in alertsSent && p.secondsToBoarding in 0..(lead + 10) * 60) Log.i(F_TAG, "ticket: price ${fare.price}, warning before boarding")
+        if (!p.onBoard && fare?.warning != null && p.secondsToBoarding in 0..(lead + 10) * 60) {
+            notifyAlert("ticket", getString(R.string.ticket_alert_title, line), fare.warning + "\n" + getString(R.string.ticket_buy_single))
+        }
         if (!p.onBoard && p.secondsToBoarding in 0..lead * 60) {
             notifyAlert(
                 "arriving",
@@ -1311,9 +1380,16 @@ class TripTrackerService : Service() {
         }
         if (!p.onBoard) {
             // Waiting at the stop: countdown to departure, and whether the user will make it.
+            // 2.20: the platform in the title, where it shows even collapsed.
+            val platform = p.boardingIndex?.let { detail.stops.getOrNull(it)?.platform?.trim() }.orEmpty()
+            "${trip.ref.line}|${trip.ref.tripNumber}|${p.boardingIndex}|$platform".let { k ->
+                if (k != loggedPlatform) { loggedPlatform = k; Log.i(F_TAG, "platform at ${p.boardingStopName} (stop ${p.boardingIndex}): '${platform.ifEmpty { "unknown" }}'") }
+            }
             shown = Shown(
-                getString(R.string.track_title, trip.ref.line, detail.destination),
+                getString(R.string.track_title, trip.ref.line, detail.destination) +
+                    (if (platform.isNotEmpty()) "  " + getString(R.string.board_platform, platform) else ""),
                 getString(R.string.track_waiting_text, Format.clock(p.boardingExpectedMs), p.boardingStopName) +
+                    (TripTracking.plannedFare.value?.takeIf { it.line == trip.ref.line }?.price?.let { "\n" + getString(R.string.ticket_price, it) } ?: "") +
                     (catchLine?.let { "\n" + it } ?: "") + delayText + (thenLine(trip)?.let { "\n" + it } ?: ""),
                 shortMinutes(p.secondsToBoarding)
             )
@@ -1440,6 +1516,7 @@ class TripTrackerService : Service() {
 
     private fun notifyAlert(key: String, title: String, body: String, tap: PendingIntent? = null) {
         if (!alertsSent.add(key)) return
+        Log.i(F_TAG, "alert $key: $title | ${body.replace('\n', ' ')}")
         TripTracking.recordAlert(this, key, title, body)
         val channel = com.ksjd.testem.reminders.AlertSound.channel(this, CHANNEL_ALERTS, getString(R.string.track_channel_alerts))
         val notification = NotificationCompat.Builder(this, channel)
@@ -1544,6 +1621,10 @@ class TripTrackerService : Service() {
         private const val BOARDING_RADIUS_M = 120
         /** Slower than this (m/s, about 9 km/h) the bus counts as stopped. */
         private const val MOVING_MPS = 2.5f
+        /** 2.20: the wrong-bus warning: this fast, this far off the route, this many fixes (5 s apart) in a row. */
+        private const val WRONG_BUS_MPS = 6f
+        private const val WRONG_BUS_M = 500.0
+        private const val WRONG_BUS_FIXES = 4
         /** Alerts the watch app announces itself (the phone's copy stays off the watch). */
         private val WATCH_OWN_ALERTS = setOf("alight", "catch_leave")
         /** Standing this long at a stop on the way, the rider got off there (no bus waits that long at a stop on the way). */
@@ -1570,6 +1651,8 @@ class TripTrackerService : Service() {
         private const val STEPS_PER_HOP = 100
         private const val MAX_SEGMENTS = 10
         private const val GPS_TAG = "RiderGps"
+        /** 2.20.0 features (platform, wrong bus, spoken stops, ticket, change rescue, alerts): in bug reports' logcat. */
+        private const val F_TAG = "Follow220"
 
         fun intent(context: Context, trip: TrackedTrip): Intent =
             Intent(context, TripTrackerService::class.java)

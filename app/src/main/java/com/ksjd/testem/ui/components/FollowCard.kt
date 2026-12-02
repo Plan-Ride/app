@@ -58,6 +58,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -236,15 +239,20 @@ fun FollowCard(trip: TrackedTrip, view: FollowView?, now: Long, modifier: Modifi
                     Text(stringResource(if (lineKind(trip.ref.line) == "rail") R.string.track_loading_train else R.string.track_loading), color = on.copy(alpha = 0.85f), style = MaterialTheme.typography.bodyLarge)
                 } else {
                     val summary = followSummary(context, view, now)
+                    val large = remember { com.ksjd.testem.CredentialsManager(context).getLargeFollow() }
                     Row(verticalAlignment = Alignment.Bottom) {
-                        Text(summary.countdown, color = on, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+                        Text(summary.countdown, color = on, style = if (large) MaterialTheme.typography.displayLarge else MaterialTheme.typography.displaySmall,
+                            fontWeight = FontWeight.Bold)
                         Spacer(Modifier.width(10.dp))
+                        // 2.20: TalkBack says the next stop when it changes.
                         Text(
                             summary.caption,
-                            color = on.copy(alpha = 0.9f), style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 6.dp)
+                            color = on.copy(alpha = 0.9f), style = if (large) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.bodyMedium,
+                            maxLines = if (large) 3 else 2, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(bottom = 6.dp).semantics { liveRegion = LiveRegionMode.Polite }
                         )
                     }
+                    if (summary.platform.isNotBlank()) PlatformRow(view, summary.platform, on, large)
                     Spacer(Modifier.height(8.dp))
                     DelayPill(summary, on)
                     // 2.19.0: no data: say what the card is going on (when it was last known, or a phone nearby).
@@ -294,6 +302,37 @@ fun FollowCard(trip: TrackedTrip, view: FollowView?, now: Long, modifier: Modifi
                 if (view != null && p != null) CrowdRow(view, on)
                 if (trip.nextLegs.isNotEmpty()) JourneyLegs(trip, on)
                 if (!com.ksjd.testem.Demo.on) BatteryPrompt(on)
+            }
+        }
+    }
+}
+
+/**
+ * 2.20: the platform the bus leaves from, big, and a walk there (Google Maps or the browser) at a bus station.
+ */
+@Composable
+private fun PlatformRow(view: FollowView, platform: String, on: Color, large: Boolean) {
+    val context = LocalContext.current
+    val stop = view.progress.boardingIndex?.let { view.detail.stops.getOrNull(it) }
+    Spacer(Modifier.height(10.dp))
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.clip(RoundedCornerShape(12.dp)).background(on).padding(horizontal = 14.dp, vertical = 6.dp)) {
+            Text(stringResource(R.string.board_platform, platform), color = MaterialTheme.colorScheme.primary,
+                style = if (large) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        }
+        val lat = stop?.lat
+        val lon = stop?.lon
+        if (lat != null && lon != null) {
+            Spacer(Modifier.width(8.dp))
+            androidx.compose.material3.TextButton(onClick = {
+                runCatching {
+                    context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                        android.net.Uri.parse("https://www.google.com/maps/dir/?api=1&destination=$lat,$lon&travelmode=walking")))
+                }
+            }) {
+                Icon(Icons.AutoMirrored.Outlined.DirectionsWalk, null, tint = on)
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.follow_walk_there), color = on)
             }
         }
     }
@@ -404,7 +443,9 @@ data class FollowSummary(
     val from: String,
     val to: String,
     /** EM-0119: "rail", "tram", "bus"…, for the pictogram on the track and "The train is 2 stops away". */
-    val kind: String = "bus"
+    val kind: String = "bus",
+    /** 2.20: the platform where the rider gets on, before boarding ("" when unknown or on board). */
+    val platform: String = ""
 ) {
     fun stopsAwayText(context: android.content.Context): String = context.resources.getQuantityString(when (kind) {
         "rail" -> R.plurals.follow_stops_away_train
@@ -447,7 +488,8 @@ fun followSummary(context: android.content.Context, view: FollowView, now: Long)
         position = (p.position - start).coerceIn(0f, (end - start).toFloat()),
         from = p.boardingStopName,
         to = p.alightStopName ?: p.lastStopName,
-        kind = lineKind(view.trip.ref.line, vehicle = view.detail.vehicle)
+        kind = lineKind(view.trip.ref.line, vehicle = view.detail.vehicle),
+        platform = if (p.onBoard) "" else p.boardingIndex?.let { view.detail.stops.getOrNull(it)?.platform }.orEmpty().trim()
     )
 }
 

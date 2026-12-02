@@ -74,8 +74,9 @@ object Format {
         val days = context.getString(when (h.dayType) {
             "saturday" -> R.string.history_saturdays
             "sunday" -> R.string.history_sundays
+            "holiday-workday" -> R.string.history_holiday_workdays
             else -> R.string.history_workdays
-        })
+        }) + if (h.rain) context.getString(R.string.history_rainy) else ""
         return usually + " " + context.getString(R.string.history_runs, h.lateRuns, h.runs, days)
     }
 }

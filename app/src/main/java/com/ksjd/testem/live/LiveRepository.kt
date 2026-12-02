@@ -501,6 +501,13 @@ class LiveRepository(context: Context) {
      * the same time. Misses are retried after 10 min.
      */
     private suspend fun timetableFallback(ref: TripRef): TripDetail? {
+        // The planner already named this bus's timetable trip: no search by stop and minute (it needs sadzv's stop list,
+        // and a city bus 12 opened from the planner showed "Stops not available" with no Follow).
+        // (Gson leaves it null in a followed trip saved by an older build.)
+        @Suppress("SENSELESS_COMPARISON")
+        if (ref.timetableUrl != null && ref.timetableUrl.isNotBlank()) runCatching {
+            timetableTrip(TripRef(ref.line, 0, "", 0, ref.destination, scheduleUrl = ref.timetableUrl, serviceDate = ref.serviceDate))
+        }.getOrNull()?.takeIf { it.stops.isNotEmpty() }?.let { return it }
         if (ref.fromStopId == 0 || ref.plannedSecondOfDay < 0) return null
         val key = "${ref.lineId}-${ref.line}-${ref.tripNumber}-${ref.plannedSecondOfDay}-${LocalDate.now(zone)}"
         synchronized(fallbackCache) { fallbackCache[key] }?.let { (detail, at) ->

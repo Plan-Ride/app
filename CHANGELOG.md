@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.20.0
+
+### Added
+- **Platform at bus stations**: big on the follow card and in the notification's title, with a walk there (Zvolen and Banská Bystrica bus stations have every SAD Zvolen bus's platform, emHUB 2.15.0).
+- **Wrong-bus warning**: driving away from the followed bus's route right after standing at the stop.
+- **Spoken stops and large text** (Settings): each next stop said aloud on board; the card in large text; TalkBack reads the next stop when it changes.
+- **Leave by** moves with a bus that is late most days (rainy runs on a rainy day), at most 10 minutes.
+- **Ticket before boarding**: the price, and a warning when credit is too low or a pass doesn't cover the trip.
+- **A change that breaks** says what to take instead.
+- **Bug reports**: the follow settings and the 2.20.0 features' events (tag Follow220) are in the attached log.
+
 ## 2.18.0
 
 ### Added

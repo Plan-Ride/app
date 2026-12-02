@@ -45,7 +45,9 @@ data class TripHistory(
     /** "workday", "saturday" or "sunday". */
     val dayType: String,
     /** 2.17.2: how late it usually is at each stop (index = stop number); null from an older emHUB. */
-    val byStop: List<Int>? = null
+    val byStop: List<Int>? = null,
+    /** 2.20 (emHUB 2.14): today is rainy and these are the rainy runs. */
+    val rain: Boolean = false
 ) {
     /** How late it usually is at stop [i]: that stop's own, else the whole trip's. */
     fun atStop(i: Int): Int = byStop?.takeIf { it.isNotEmpty() }?.let { it[i.coerceIn(0, it.lastIndex)] } ?: delaySeconds
@@ -257,7 +259,7 @@ object HubClient {
         val h = root.get("history")?.takeIf { it.isJsonObject }?.asJsonObject
         Triple(parseDelay(root), h?.let {
             TripHistory(it.get("delaySeconds").asInt, it.get("runs").asInt, it.get("lateRuns").asInt, it.get("dayType").asString,
-                it.getAsJsonArray("byStop")?.map { d -> d.asInt })
+                it.getAsJsonArray("byStop")?.map { d -> d.asInt }, it.get("rain")?.takeIf { r -> r.isJsonPrimitive }?.asBoolean ?: false)
         }, crowd(root))
     }
 

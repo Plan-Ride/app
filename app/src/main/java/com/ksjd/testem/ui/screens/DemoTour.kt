@@ -48,6 +48,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Bluetooth
+import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.SignalCellularAlt
 import androidx.compose.material.icons.outlined.SignalCellularOff
 import androidx.compose.material.icons.outlined.Verified
@@ -114,7 +116,7 @@ fun DemoStripOver() {
     val c = Demo.control.collectAsState().value
     DemoStrip(captionNow.collectAsState().value, Demo.touring.collectAsState().value, c.message.takeIf { it.isNotBlank() && c.messageStyle == "strip" })
 }
-private enum class Slide { Intro, Transfer, OwnJourney, Alerts, Nearby, Watch, Values, Slovakia, Count, Try, Message }
+private enum class Slide { Intro, Transfer, OwnJourney, Alerts, Offline, Nearby, Watch, Values, Slovakia, Count, Try, Message }
 
 /**
  * The open day phone (Demo.kt): the app under a strip that says it is a demo and holds the tour's captions, so they
@@ -363,6 +365,7 @@ private suspend fun tour(
             caption("História jázd", "Kde ste cestovali, koľko ste minuli a kedy ste dobili kredit.", 5_500)
         },
         Step("alerts", "Upozornenia", 6_500) { show(Slide.Alerts) },
+        Step("offline", "Sledovanie bez dát", 9_000) { show(Slide.Offline) },
         Step("nearby", "Meškania bez dát", 9_000) { show(Slide.Nearby) },
         Step("colors", "Vaše farby", 9_000) {
             app(); Demo.tab.value = AppTab.Account
@@ -517,6 +520,11 @@ private fun SlideScreen(s: Slide) {
                     Title("Upozorní vás včas")
                     NotificationMockup()
                     Body("Keď autobus prichádza aj keď máte vystúpiť. Pravidelné jazdy začne sledovať sama.")
+                }
+                Slide.Offline -> {
+                    Title("Aj bez dát")
+                    OfflineMockup()
+                    Body("Plánovač aj sledovanie fungujú s offline cestovnými poriadkami. Meškanie meria váš telefón a čo nameria aj obsadenosť, odošle, keď sa vráti signál.")
                 }
                 Slide.Nearby -> {
                     Title("Bez dát? Pomôžu telefóny okolo")
@@ -710,6 +718,59 @@ private fun NotificationMockup() {
             Icon(Icons.Outlined.DirectionsBus, null, tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.offset(x = maxWidth * along.value - 14.dp).size(28.dp).background(Color.White, CircleShape))
         }
+    }
+}
+
+/**
+ * Following without data: no signal, the phone measures the delay itself and keeps what it measured (the count goes
+ * up); the signal comes back and it all goes to Plan&Ride.
+ */
+@Composable
+private fun OfflineMockup() {
+    var kept by remember { mutableIntStateOf(0) }
+    var online by remember { mutableStateOf(false) }
+    val send = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        while (kept < 5) { delay(650); kept++ }
+        delay(700)
+        online = true
+        send.animateTo(1f, tween(1_200, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+    }
+    val primary = MaterialTheme.colorScheme.primary
+    MockCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(if (online) Icons.Outlined.SignalCellularAlt else Icons.Outlined.SignalCellularOff, null,
+                tint = if (online) primary else Color.Gray, modifier = Modifier.size(18.dp))
+            Text(if (online) "Signál je späť" else "Bez dát", color = Color.DarkGray, style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.padding(start = 6.dp))
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 10.dp)) {
+            Box(Modifier.clip(RoundedCornerShape(6.dp)).background(primary).padding(horizontal = 7.dp, vertical = 2.dp)) {
+                Text("10", color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+            }
+            Text("Námestie SNP", color = Color.Black, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(start = 10.dp).weight(1f))
+            Text("+3 min", color = Color(0xFFC5221F), fontSize = 22.sp, fontWeight = FontWeight.Black)
+        }
+        Text("Meškanie meria váš telefón", color = Color.DarkGray, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 2.dp))
+        Spacer(Modifier.height(14.dp))
+        // what was measured, kept until there is data, then on its way
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).alpha(1f - send.value).offset(y = (-24 * send.value).dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                repeat(kept) { Box(Modifier.size(14.dp).clip(CircleShape).background(primary)) }
+            }
+            Icon(if (send.value >= 1f) Icons.Outlined.CloudDone else Icons.Outlined.CloudUpload, null,
+                tint = if (send.value >= 1f) Color(0xFF188038) else Color.Gray, modifier = Modifier.size(28.dp))
+        }
+        Text(
+            when {
+                send.value >= 1f -> "Odoslané do Plan&Ride aj s časom merania"
+                online -> "Odosiela sa…"
+                else -> "Uložené v telefóne: $kept"
+            },
+            color = if (send.value >= 1f) Color(0xFF188038) else Color.DarkGray, style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.padding(top = 6.dp)
+        )
     }
 }
 

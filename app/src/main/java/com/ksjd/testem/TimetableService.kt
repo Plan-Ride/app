@@ -184,6 +184,11 @@ class TimetableService {
         else live.copy(alightOrder = stop.get("seq")?.asInt ?: (to + 1), timetable = timetable))
     }
 
+    /** 2.20: the first way from [from] to [to] leaving after [afterMs], for a change that won't work (null: none or no answer). */
+    fun nextWay(from: String, to: String, afterMs: Long): TimetableConnection? = runCatching {
+        plan(from, to, afterMs / 1000L, false, emptyList(), modes = TransportModes.ALL.toSet()).connections.firstOrNull()
+    }.getOrNull()
+
     /** The next connections after the last one listed. */
     suspend fun loadMoreConnections(cursor: TimetablePagingCursor): Result<TimetableSearchResult> = runCatching {
         plan(cursor.fromText, cursor.toText, cursor.searchDate.toLong(), cursor.handle == "direct", cursor.listedIds)

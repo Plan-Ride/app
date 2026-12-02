@@ -415,6 +415,12 @@ class CredentialsManager(context: Context) {
     fun getBatteryPromptHidden(): Boolean = prefs.getBoolean("battery_prompt_hidden", false)
     fun saveBatteryPromptHidden(hidden: Boolean) = prefs.edit().putBoolean("battery_prompt_hidden", hidden).apply()
     fun savePredictShift(enabled: Boolean) = prefs.edit().putBoolean("predict_shift", enabled).apply()
+    /** 2.20: while following, each next stop said aloud (on board). */
+    fun getSpokenStops(): Boolean = prefs.getBoolean("spoken_stops", false)
+    fun saveSpokenStops(on: Boolean) = prefs.edit().putBoolean("spoken_stops", on).apply()
+    /** 2.20: the follow card's countdown, stop and platform in large text. */
+    fun getLargeFollow(): Boolean = prefs.getBoolean("large_follow", false)
+    fun saveLargeFollow(on: Boolean) = prefs.edit().putBoolean("large_follow", on).apply()
 
     fun getCatchTimetableAlerts(): Boolean = prefs.getBoolean("catch_timetable_alerts", true) // on by default (EM-0029)
     fun saveCatchTimetableAlerts(enabled: Boolean) = prefs.edit().putBoolean("catch_timetable_alerts", enabled).apply()

@@ -104,7 +104,11 @@ object LeaveBy {
         val detail = repo.getTrip(trip.ref)
         detail.boardingOrder?.let { board -> if (trip.boardingPlatformIds.isEmpty()) trip = trip.copy(boardingPlatformIds = listOf(board)) }
         val p = TripProgress.from(detail, trip)
-        val departs = p.boardingExpectedMs.takeIf { it > 0 } ?: journey.departureMs
+        // 2.20: nothing live yet: a bus that is late most days (rainy ones on a rainy day) moves "leave by" with it, at most 10 min.
+        val usual = detail.history?.takeIf { detail.delaySeconds == null && prefs.getPredictShift() && it.runs >= 3 && it.lateRuns * 2 > it.runs }
+            ?.delaySeconds?.coerceIn(0, 600) ?: 0
+        detail.history?.let { h -> Log.i(TAG, "${journey.id}: usual delay ${h.delaySeconds} s (${h.lateRuns}/${h.runs} late, rain ${h.rain}), live ${detail.delaySeconds}, shift on ${prefs.getPredictShift()} -> moves leave-by $usual s") }
+        val departs = (p.boardingExpectedMs.takeIf { it > 0 } ?: journey.departureMs) + usual * 1000L
         // The walk from where the phone is to the stop; without a location, a usual 5 minutes.
         val walk = runCatching {
             val here = Locations.current(context, maxAgeMs = 5 * 60_000L) ?: return@runCatching null
@@ -118,7 +122,9 @@ object LeaveBy {
         }.getOrNull()
         val leaveAt = departs - ((walk ?: DEFAULT_WALK_S) + SPARE_S) * 1000L
         val delayMin = ((detail.delaySeconds ?: 0) / 60.0).roundToInt()
-        val late = if (delayMin != 0) context.getString(R.string.leave_by_delay, if (delayMin > 0) "+$delayMin" else "$delayMin") else ""
+        val late = if (delayMin != 0) context.getString(R.string.leave_by_delay, if (delayMin > 0) "+$delayMin" else "$delayMin")
+            else if (usual >= 60) context.getString(R.string.leave_by_usual, usual / 60, if (detail.history?.rain == true) context.getString(R.string.history_rainy) else "")
+            else ""
         if (now >= leaveAt - 30_000L) {
             clearNote(context)
             prefs.saveLeaveByDone(journey.id)
