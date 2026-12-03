@@ -111,6 +111,7 @@ object HubClient {
             addProperty("email", report.email)
             addProperty("platform", report.platform)
             addProperty("appVersion", report.appVersion)
+            addProperty("versionCode", BuildConfig.VERSION_CODE)
             addProperty("language", report.language)
             addProperty("device", report.device)
             addProperty("logs", report.logs)
