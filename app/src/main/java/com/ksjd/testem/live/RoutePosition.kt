@@ -64,13 +64,18 @@ object RoutePosition {
         return best?.let { it.first to it.second }
     }
 
-    /** Timetable time at a fractional stop index, in epoch ms. */
-    fun scheduledAt(index: Float, scheduledMs: List<Long>): Long {
+    /**
+     * Timetable time at a fractional stop index, in epoch ms: from leaving stop i to reaching stop i + 1.
+     * EM-0148: [arrivalMs] where the bus waits at a stop (arrives 06:53, leaves 07:00): measured against 07:00 a bus on
+     * time looked 6 minutes early all the way there.
+     */
+    fun scheduledAt(index: Float, scheduledMs: List<Long>, arrivalMs: List<Long> = scheduledMs): Long {
         if (scheduledMs.isEmpty()) return 0L
         val i = index.toInt().coerceIn(0, scheduledMs.lastIndex)
         if (i == scheduledMs.lastIndex) return scheduledMs.last()
         val frac = (index - i).coerceIn(0f, 1f)
-        return scheduledMs[i] + ((scheduledMs[i + 1] - scheduledMs[i]) * frac).toLong()
+        val reach = arrivalMs.getOrNull(i + 1)?.takeIf { it in scheduledMs[i]..scheduledMs[i + 1] } ?: scheduledMs[i + 1]
+        return scheduledMs[i] + ((reach - scheduledMs[i]) * frac).toLong()
     }
 
     /**
@@ -78,8 +83,8 @@ object RoutePosition {
      * times are departures: behind them the bus is late, but it is early only once it has
      * left a stop before that stop's time (a bus waiting at a stop early just waits).
      */
-    fun referenceAt(index: Float, scheduledMs: List<Long>, nowMs: Long): Long {
-        val at = scheduledAt(index, scheduledMs)
+    fun referenceAt(index: Float, scheduledMs: List<Long>, nowMs: Long, arrivalMs: List<Long> = scheduledMs): Long {
+        val at = scheduledAt(index, scheduledMs, arrivalMs)
         if (nowMs >= at || scheduledMs.isEmpty()) return at
         // A little past a stop still counts as at it (creeping out, GPS noise).
         val left = floor(index - 0.1f).toInt()
@@ -92,12 +97,12 @@ object RoutePosition {
      * there isn't waiting for a departure, so an early one is early (measured against its last stop's time it looked a
      * little later every second while it stood at a light, and the card went from 2 min early to on time).
      */
-    fun delayBetween(index: Float, scheduledMs: List<Long>, nowMs: Long): Int =
-        ((nowMs - scheduledAt(index, scheduledMs)) / 1000L).toInt()
+    fun delayBetween(index: Float, scheduledMs: List<Long>, nowMs: Long, arrivalMs: List<Long> = scheduledMs): Int =
+        ((nowMs - scheduledAt(index, scheduledMs, arrivalMs)) / 1000L).toInt()
 
     /** Delay in seconds of a bus seen at [index] at [nowMs]. */
-    fun delayAt(index: Float, scheduledMs: List<Long>, nowMs: Long): Int =
-        ((nowMs - referenceAt(index, scheduledMs, nowMs)) / 1000L).toInt()
+    fun delayAt(index: Float, scheduledMs: List<Long>, nowMs: Long, arrivalMs: List<Long> = scheduledMs): Int =
+        ((nowMs - referenceAt(index, scheduledMs, nowMs, arrivalMs)) / 1000L).toInt()
 }
 
 /**

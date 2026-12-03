@@ -308,7 +308,7 @@ class LiveRepository(context: Context) {
             val expected = TripProgress.from(detail, TrackedTrip(ref, emptyList()), System.currentTimeMillis()).position
             RoutePosition.snap(bus.first, bus.second, detail.stops.map { s -> s.lat?.let { it to s.lon!! } }, RoutePosition.BUS_GPS_MAX_M, expected)
                 ?.let { (index, _) ->
-                    val delay = RoutePosition.delayAt(index, detail.stops.map { it.scheduledMs }, System.currentTimeMillis())
+                    val delay = RoutePosition.delayAt(index, detail.stops.map { it.scheduledMs }, System.currentTimeMillis(), detail.stops.map { it.arriveMs })
                     detail = detail.copy(delaySeconds = delay, positionSource = PositionSource.BusGps)
                 }
         }
@@ -660,7 +660,8 @@ class LiveRepository(context: Context) {
                     lat = o.get("lat")?.takeIf { it.isJsonPrimitive }?.asDouble,
                     lon = o.get("lon")?.takeIf { it.isJsonPrimitive }?.asDouble,
                     goesOnAs = goesOn[i],
-                    livePlatformId = o.int("platformId") ?: 0
+                    livePlatformId = o.int("platformId") ?: 0,
+                    arrivalMs = o.long("arrival") ?: 0L
                 )
             }.orEmpty()
             val mode = json.str("mode")
@@ -736,6 +737,7 @@ internal fun onTripDay(stops: List<TripStop>, serviceDate: String, now: Long = S
         val t = tod(s.scheduledMs)
         if (last >= 0 && t < last - 6 * 3600) base += 86_400_000L  // past midnight
         last = t
-        s.copy(scheduledMs = base + t * 1000)
+        // EM-0148: the arrival keeps its distance from the departure.
+        s.copy(scheduledMs = base + t * 1000, arrivalMs = if (s.arrivalMs > 0) s.arrivalMs - s.scheduledMs + base + t * 1000 else 0L)
     }
 }

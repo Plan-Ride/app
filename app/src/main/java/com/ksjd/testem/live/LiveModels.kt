@@ -80,9 +80,13 @@ data class TripStop(
     /** 2.17.2: from this stop on the bus goes on as this line (riders stay on). */
     val goesOnAs: String? = null,
     /** Timetable trips of city buses: SAD Zvolen's platform here, to take its live times (EM-0090); 0 when unknown. */
-    val livePlatformId: Int = 0
+    val livePlatformId: Int = 0,
+    /** EM-0148: timetable arrival in epoch ms when the bus waits here (arrives 06:53, leaves 07:00); 0: same as [scheduledMs]. */
+    val arrivalMs: Long = 0L
 ) {
     val isPassed: Boolean get() = actualMs != null
+    /** When the bus is due to reach this stop (it may then wait until [scheduledMs]). */
+    val arriveMs: Long get() = if (arrivalMs in 1 until scheduledMs) arrivalMs else scheduledMs
 }
 
 data class TripDetail(

@@ -85,6 +85,20 @@ class RoutePositionTest {
     }
 
     @Test
+    fun busWaitingAtAStop_isMeasuredAgainstItsArrival() {
+        // EM-0148: 60101 leaves Zvolen, nákl.st. at 06:50 (0 s), reaches Kozáčeka Centrum at 06:53 (180 s) and leaves 07:00 (600 s).
+        val dep = listOf(0L, 600_000L)
+        val arr = listOf(0L, 180_000L)
+        // Half way at 06:51:30: on time (against 07:00 it was 3.5 min early, the hub showed -5 min).
+        assertEquals(0, RoutePosition.delayBetween(0.5f, dep, 90_000L, arr))
+        assertEquals(-210, RoutePosition.delayBetween(0.5f, dep, 90_000L))
+        // Standing at Kozáčeka at 06:55, waiting for 07:00: on time.
+        assertEquals(0, RoutePosition.delayAt(1f, dep, 300_000L, arr))
+        // An arrival later than the departure (bad data) is ignored.
+        assertEquals(-210, RoutePosition.delayBetween(0.5f, dep, 90_000L, listOf(0L, 700_000L)))
+    }
+
+    @Test
     fun roadTrace_keepsABendingStreetOnTheRoute() {
         // EM-0126: two stops 1.1 km apart on one street, the road bowing 200 m to the side: off the straight line, on the trace.
         val hop = listOf(48.73 to 19.14, 48.74 to 19.14)

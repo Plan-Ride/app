@@ -810,6 +810,7 @@ class TripTrackerService : Service() {
         Log.i(GPS_TAG, "fix: at %.2f (%.0f m off), boarding %.0f, speed %.1f".format(index, meters, boarding, fix.speed))
         val now = System.currentTimeMillis()
         val scheduled = detail.stops.map { it.scheduledMs }
+        val arriving = detail.stops.map { it.arriveMs }
         fun send(stopIndex: Int, scheduledMs: Long, kind: String = "gps", observedAt: Long = now) {
             lastRiderReportAt = now
             scope.launch {
@@ -877,7 +878,7 @@ class TripTrackerService : Service() {
         if (!moving) {
             // EM-0040: standing (traffic, a long stop) the bus gets later by the minute, though the timetable moves on.
             // Only later, never earlier: a bus waiting at a stop for its departure isn't early.
-            val standing = if (atStop) RoutePosition.delayAt(index, scheduled, now) else RoutePosition.delayBetween(index, scheduled, now)
+            val standing = if (atStop) RoutePosition.delayAt(index, scheduled, now, arriving) else RoutePosition.delayBetween(index, scheduled, now, arriving)
             if (ridingBus && riderOffAt < 0 && standing > (localDelay?.first ?: detail.delaySeconds ?: 0)) {
                 localDelay = standing to now
                 localFromGps = true
@@ -888,7 +889,7 @@ class TripTrackerService : Service() {
         // EM-0104: between stops the place is measured along the straight line from stop to stop, which is rough: the
         // minutes to the next stop went up and down with every fix. The delay measured at the last stop stays, unless
         // the bus is clearly later than that (stuck on the way).
-        val between = if (atStop) RoutePosition.delayAt(index, scheduled, now) else RoutePosition.delayBetween(index, scheduled, now)
+        val between = if (atStop) RoutePosition.delayAt(index, scheduled, now, arriving) else RoutePosition.delayBetween(index, scheduled, now, arriving)
         val held = stopDelay
         localDelay = (if (held != null && between - held < BETWEEN_STOPS_LATER_S) held else between) to now
         localFromGps = true
@@ -896,7 +897,7 @@ class TripTrackerService : Service() {
         // Between stops: every 15 s.
         if (now - lastRiderReportAt < 15_000L) return
         send(index.toInt().coerceIn(0, detail.stops.lastIndex),
-            if (atStop) RoutePosition.referenceAt(index, scheduled, now) else RoutePosition.scheduledAt(index, scheduled))
+            if (atStop) RoutePosition.referenceAt(index, scheduled, now, arriving) else RoutePosition.scheduledAt(index, scheduled, arriving))
     }
 
     /** "The bus is at stop [index] right now" ([leaving]: it is pulling out, the timetable's departure moment). */
@@ -1153,7 +1154,7 @@ class TripTrackerService : Service() {
                 if (progress.finished && current.nextLegs.isNotEmpty() && stillOnBoard(progress)) {
                     // EM-0040: by the clock the bus is at the change stop, but the rider's phone is still on it before
                     // there: it is late. Keep following it, as late as where the rider is.
-                    localDelay = RoutePosition.delayAt(lastRiderIndex, detail.stops.map { it.scheduledMs }, System.currentTimeMillis()) to System.currentTimeMillis()
+                    localDelay = RoutePosition.delayAt(lastRiderIndex, detail.stops.map { it.scheduledMs }, System.currentTimeMillis(), detail.stops.map { it.arriveMs }) to System.currentTimeMillis()
                     localFromGps = true
                     detail = withLocalDelay(detail)
                     progress = TripProgress.from(detail, current, standingAt = standingAt.takeIf { it >= 0 }, riderIndex = riderIndexNow())
@@ -1747,6 +1748,8 @@ data class TripProgress(
                  riderIndex: Float? = null): TripProgress {
             val stops = detail.stops
             val expected = stops.mapIndexed { i, s -> s.actualMs ?: (s.scheduledMs + (detail.delayAt(i) ?: 0) * 1000L) }
+            // EM-0148: when the bus gets to each stop; it differs where it waits there (arrives 06:53, leaves 07:00).
+            val reach = stops.mapIndexed { i, s -> if (s.actualMs != null || s.arriveMs == s.scheduledMs) expected[i] else s.arriveMs + (detail.delayAt(i) ?: 0) * 1000L }
             // Actual times are not always reported, so also infer progress from the clock.
             val nextIndex = stops.indices.firstOrNull { i -> stops[i].actualMs == null && expected[i] >= now - 30_000L }
                 ?: stops.size
@@ -1762,7 +1765,7 @@ data class TripProgress(
                 nextIndex >= stops.size -> stops.lastIndex.toFloat()
                 else -> {
                     val from = expected[nextIndex - 1]
-                    val to = expected[nextIndex]
+                    val to = reach[nextIndex]
                     val fraction = if (to > from) ((now - from).toFloat() / (to - from)).coerceIn(0f, 1f) else 0f
                     (nextIndex - 1) + fraction
                 }
@@ -1774,9 +1777,9 @@ data class TripProgress(
             // EM-0107: only where the bus can be. The phone also stands at the rider's own stop while they wait there, and
             // the list drew the bus as already past it, 5 stops before it came.
             val atIndex = standingAt?.takeIf { it in stops.indices && it >= (riderNext ?: nextIndex) - 1 && it <= (riderNext ?: nextIndex) }
-                ?: nextIndex.takeIf { riderNext == null && it < stops.size && now >= expected[it] - AT_STOP_LEAD_MS }
+                ?: nextIndex.takeIf { riderNext == null && it < stops.size && now >= reach[it] - AT_STOP_LEAD_MS }
             val shownNext = if (atIndex != null) atIndex + 1 else riderNext ?: nextIndex
-            val nextMs = expected.getOrNull(shownNext) ?: expected.lastOrNull() ?: now
+            val nextMs = reach.getOrNull(shownNext) ?: reach.lastOrNull() ?: now
             return TripProgress(
                 onBoard = onBoard,
                 finished = finished,

@@ -11,6 +11,9 @@
 - **A change that breaks** says what to take instead.
 - **Bug reports**: the follow settings and the 2.20.0 features' events (tag Follow220) are in the attached log.
 
+### Fixed (vc 55)
+- EM-0148: a bus that waits at a stop (arrives 06:53, leaves 07:00) looked minutes early on the way there, and the next-stop countdown ran to its departure: the arrival time counts now (app and web).
+
 ## 2.18.0
 
 ### Added
