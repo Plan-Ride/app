@@ -102,4 +102,41 @@ class IdsTest {
         assertTrue(!t.valid)
         assertEquals(-39900L, IdsAccount(tickets = listOf(t)).historyItems().single().amountCents)
     }
+
+
+    @Test
+    fun busTickets() {
+        // the in-bus tickets dialog's card list and one week's answer (3 Dec 2026, trimmed)
+        val page = """<select id="single-use-tickets-token" style="min-width: 150px;"> <option value="829"> 012345..... - ISIC - ACTIVE - nebankový - kreditový </option>
+            <option value="30932"> 440577****0000 - Tatra Banka - INACTIVE </option> <option value="327226"> 01ABCD..... - NFC Karta - ACTIVE - nebankový </option> </select>"""
+        assertEquals(listOf("829", "327226"), IdsParser.busTicketCards(page))
+        val week = """<button class="button small single-use-previous" name="singleUsePrevious"></button>
+            <table id="ticket-list" class="table table-bordered stacktable mb0"> <thead> <tr> <th class="item first_item">L&iacute;stok</th> </tr> </thead> <tbody>
+            <tr> <td> <div><strong> Zľavnené cestovné, žiak a študent 18-26 r., IDS 1Relácia </strong> </div> <div>zo zony: 380 - Hrušov</div> <div>do zony: 145 - Šahy</div>
+            <div class="label label-danger">Platnosť l&iacute;stka vypr&scaron;ala</div> </td>
+            <td> <span class="nowrap">19. 8. 2024</span> <span class="nowrap">13:49</span> </td> <td> <span class="nowrap">19. 8. 2024</span> <span class="nowrap">16:49</span> </td>
+            <td> <strong>Nosič č. 1</strong> <span class="cardPan"> (012345..... ) </span> <br><em>(ISIC)</em><br> <div class="label label-info">Platen&eacute; kreditom</div> </td>
+            <td> <div > 0.9 € </div> </td>
+            <td> <button class="button small one-line-children " type="submit" name="singleUseInvoiceSingle" value="6287070" > doklad </button> </td> </tr>
+            </tbody></table>"""
+        val t = IdsParser.busTickets(week).single()
+        assertEquals("6287070", t.id)
+        assertEquals("Zľavnené cestovné, žiak a študent 18-26 r., IDS 1Relácia", t.name)
+        assertEquals("380 - Hrušov", t.fromZone)
+        assertEquals("145 - Šahy", t.toZone)
+        assertEquals(java.time.ZonedDateTime.of(2024, 8, 19, 13, 49, 0, 0, SK_ZONE).toInstant().toEpochMilli(), t.validFromMs)
+        assertEquals(3 * 3_600_000L, t.validToMs - t.validFromMs)
+        assertEquals("Nosič č. 1 (012345.....) (ISIC)", t.card)
+        assertTrue(t.paidByCredit)
+        assertEquals(90L, t.cents)
+        val ride = IdsAccount(busTickets = listOf(t)).historyItems().single()
+        assertEquals(HistorySourceType.TICKET, ride.sourceType)
+        assertEquals(-90L, ride.amountCents)
+        assertEquals("0,90 €", ride.amountText)
+        assertEquals("IDS 1Relácia: Hrušov – Šahy", ride.title)
+        assertEquals("Hrušov", ride.stopName)
+        // an account saved before 2.20.0 (Gson leaves the new list null) still lists its history
+        assertEquals(0, com.google.gson.Gson().fromJson("{}", IdsAccount::class.java).historyItems().size)
+        assertTrue(IdsParser.busTickets("""<p class="alert alert-warning"> V zadanom obdob&iacute; nie s&uacute; žiadne l&iacute;stky. </p>""").isEmpty())
+    }
 }

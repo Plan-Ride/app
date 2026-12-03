@@ -352,13 +352,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         var current = idsSession ?: IdsSession(app, prefs.getIdsEmail(), prefs.getIdsPassword()).also { idsSession = it }
         _idsState.update { it.copy(isLoading = true) }
         viewModelScope.launch {
-            val name = _idsState.value.account?.name.orEmpty()
-            runCatching { current.fetchAccount(name) }.recoverCatching { error ->
+            val known = _idsState.value.account
+            val name = known?.name.orEmpty()
+            runCatching { current.fetchAccount(name, known) }.recoverCatching { error ->
                 // EM-0047: one refusal right after unlocking isn't a changed password. Try once more from scratch.
                 if (error !is LoginRejectedException) throw error
                 delay(2_000)
                 current = IdsSession(app, prefs.getIdsEmail(), prefs.getIdsPassword()).also { idsSession = it }
-                current.fetchAccount(name)
+                current.fetchAccount(name, known)
             }.onSuccess { account ->
                 prefs.saveLastIdsAccount(account)
                 _idsState.update { it.copy(account = account, isLoading = false, offline = false, signedOut = false) }

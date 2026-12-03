@@ -11,6 +11,9 @@
 - **A change that breaks** says what to take instead.
 - **Bug reports**: the follow settings and the 2.20.0 features' events (tag Follow220) are in the attached log.
 
+### Added (vc 56)
+- IDS BBSK: tickets bought in the bus with an IDS card (ISIC, chip, bank card) are read from the e-shop's "lístky zakúpené v autobuse" (8 weeks the first time, then the weeks since the last read) and show in History as rides: "IDS 1Relácia: Hrušov – Šahy", the zone got on in counting as where you board, the fare in the average fare. Web too.
+
 ### Fixed (vc 55)
 - EM-0148: a bus that waits at a stop (arrives 06:53, leaves 07:00) looked minutes early on the way there, and the next-stop countdown ran to its departure: the arrival time counts now (app and web).
 

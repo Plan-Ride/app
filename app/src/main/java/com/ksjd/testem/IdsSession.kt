@@ -40,6 +40,22 @@ data class IdsTicket(
     val price: String
 )
 
+/** A single ticket bought in the bus with an IDS card ("Zobraziť lístky zakúpené v autobuse"). */
+data class IdsBusTicket(
+    /** The receipt's id (singleUseInvoiceSingle), unique per ticket. */
+    val id: String,
+    val name: String,
+    /** "380 - Hrušov" */
+    val fromZone: String,
+    val toZone: String,
+    val validFromMs: Long,
+    val validToMs: Long,
+    /** "Nosič č. 1 (042270.....) (ISIC)" */
+    val card: String,
+    val paidByCredit: Boolean,
+    val cents: Long?
+)
+
 data class IdsTopUp(val id: String, val timestampMs: Long, val title: String, val status: String, val amountCents: Long?)
 
 data class IdsAccount(
@@ -51,7 +67,11 @@ data class IdsAccount(
     val creditNote: String = "",
     val identifiers: List<IdsIdentifier> = emptyList(),
     val tickets: List<IdsTicket> = emptyList(),
-    val topUps: List<IdsTopUp> = emptyList()
+    val topUps: List<IdsTopUp> = emptyList(),
+    /** Tickets bought in the bus, kept between refreshes (the shop lists them a week at a time); null in accounts saved before. */
+    val busTickets: List<IdsBusTicket>? = null,
+    /** When [busTickets] were last read (epoch ms); 0: never. */
+    val busTicketsReadMs: Long = 0L
 ) {
     /** The identifier whose QR code is shown: the virtual IDS BBSK card. */
     val qrIdentifier: IdsIdentifier? get() = identifiers.firstOrNull { it.qrId != null }
@@ -74,7 +94,18 @@ fun IdsAccount.historyItems(): List<CardHistoryItem> {
             amountCents = u.amountCents, isTopUp = true, wallet = Wallet.IDS
         )
     }
-    return (bought + credit).sortedByDescending { it.timestampMs }
+    // A ticket bought in the bus is a ride: History counts it in rides and the average fare.
+    // The row shows the route ("IDS 1Relácia: Hrušov – Šahy"); the zone got on in counts as where the rider boards.
+    val zoneName = { zone: String -> zone.substringAfter(" - ").trim() }
+    val rides = busTickets.orEmpty().map { t ->
+        CardHistoryItem(
+            id = "ids-b-${t.id}", sourceType = HistorySourceType.TICKET, timestampMs = t.validFromMs,
+            title = "${t.name.substringAfterLast(", ")}: ${zoneName(t.fromZone)} – ${zoneName(t.toZone)}",
+            subtitle = t.card, amountText = t.cents?.let { "%d,%02d €".format(it / 100, it % 100) }.orEmpty(),
+            amountCents = t.cents?.let { -it }, stopName = zoneName(t.fromZone), wallet = Wallet.IDS
+        )
+    }
+    return (bought + rides + credit).sortedByDescending { it.timestampMs }
 }
 
 /**
@@ -107,17 +138,50 @@ class IdsSession(private val context: android.content.Context, private val email
     @Volatile private var signedIn = false
 
     /** Signs in if needed and reads the account pages; the name page (heavy: it holds the photo) only while [knownName] is empty. */
-    suspend fun fetchAccount(knownName: String = ""): IdsAccount = authed {
+    suspend fun fetchAccount(knownName: String = "", known: IdsAccount? = null): IdsAccount = authed {
         val credit = page("praca-s-kreditom")
+        val ticketsPage = page("moje-listky")
+        val now = System.currentTimeMillis()
+        val kept = known?.busTickets.orEmpty()
+        val bus = runCatching { busTickets(ticketsPage, known?.busTicketsReadMs ?: 0L, now) }
+            .map { got -> (got + kept).distinctBy { it.id }.sortedByDescending { it.validFromMs }.take(MAX_BUS_TICKETS) }
+            .getOrNull()
         IdsAccount(
             email = email,
             name = knownName.ifBlank { IdsParser.name(page("moj-ucet")) },
             credit = IdsParser.credit(credit),
             creditNote = IdsParser.creditNote(credit),
             identifiers = IdsParser.identifiers(page("moje-identifikatory")),
-            tickets = IdsParser.tickets(page("moje-listky")),
-            topUps = IdsParser.topUps(credit)
+            tickets = IdsParser.tickets(ticketsPage),
+            topUps = IdsParser.topUps(credit),
+            // a failed read keeps what was known and tries the same weeks next time
+            busTickets = bus ?: kept,
+            busTicketsReadMs = if (bus != null) now else known?.busTicketsReadMs ?: 0L
         )
+    }
+
+    /** Tickets bought in the bus on every active card, from the week of [lastReadMs] (or [BUS_WEEKS_FIRST] weeks back) to this one. */
+    private fun busTickets(ticketsPage: String, lastReadMs: Long, now: Long): List<IdsBusTicket> {
+        val thisWeek = LocalDate.now(SK_ZONE).with(java.time.DayOfWeek.MONDAY)
+        val weeks = if (lastReadMs <= 0L) BUS_WEEKS_FIRST else {
+            val last = java.time.Instant.ofEpochMilli(lastReadMs).atZone(SK_ZONE).toLocalDate().with(java.time.DayOfWeek.MONDAY)
+            (java.time.temporal.ChronoUnit.WEEKS.between(last, thisWeek) + 1).toInt().coerceIn(1, BUS_WEEKS_FIRST)
+        }
+        val iso = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'").withZone(java.time.ZoneOffset.UTC)
+        return IdsParser.busTicketCards(ticketsPage).flatMap { card ->
+            (0 until weeks).flatMap { back ->
+                val body = FormBody.Builder().add("ajax", "1").add("action", "singleUseTicketsShow")
+                    .add("loaded_at", iso.format(java.time.Instant.ofEpochMilli(now)))
+                    .add("week_start", iso.format(thisWeek.minusWeeks(back.toLong()).atStartOfDay(SK_ZONE)))
+                    .add("token_dzc_id", card).build()
+                client.newCall(request("${BASE}moje-listky").post(body).header("X-Requested-With", "XMLHttpRequest").build()).execute().use { response ->
+                    if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+                    val html = response.body?.string().orEmpty()
+                    if (!html.contains("single-use-previous")) throw SessionExpiredException()
+                    IdsParser.busTickets(html)
+                }
+            }
+        }
     }
 
     /**
@@ -204,6 +268,9 @@ class IdsSession(private val context: android.content.Context, private val email
 
     companion object {
         const val BASE = "https://eshop.idsbbsk.sk/"
+        /** Weeks of in-bus tickets read the first time; later only the weeks since the last read. */
+        private const val BUS_WEEKS_FIRST = 8
+        private const val MAX_BUS_TICKETS = 500
         private const val USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Mobile Safari/537.36"
     }
 }
@@ -256,6 +323,40 @@ object IdsParser {
             // Digits only: the card number can stand right before the price ("01C55703 399,00 €").
             price = Regex("""(?<![\d\w])(\d+,\d{2})\s*€""").findAll(t).lastOrNull()?.groupValues?.get(1)?.let { "$it €" }.orEmpty()
         )
+    }
+
+    /** The cards in the in-bus tickets dialog (token_dzc_id), without the inactive ones. */
+    fun busTicketCards(html: String): List<String> {
+        val select = Regex("""(?s)id="single-use-tickets-token".*?</select>""").find(html)?.value ?: return emptyList()
+        return Regex("""(?s)<option value="(\d+)"[^>]*>(.*?)</option>""").findAll(select)
+            .filter { !it.groupValues[2].contains("INACTIVE") }.map { it.groupValues[1] }.toList()
+    }
+
+    /** One week of tickets bought in the bus (the answer to singleUseTicketsShow). */
+    fun busTickets(html: String): List<IdsBusTicket> {
+        val body = Regex("""(?s)id="ticket-list".*?<tbody>(.*?)</tbody>""").find(html)?.groupValues?.get(1) ?: return emptyList()
+        return Regex("""(?s)<tr>(.*?)</tr>""").findAll(body).mapNotNull { tr ->
+            val cells = Regex("""(?s)<td>(.*?)</td>""").findAll(tr.groupValues[1]).map { it.groupValues[1] }.toList()
+            if (cells.size < 5) return@mapNotNull null
+            val id = Regex("""name="singleUseInvoiceSingle"\s*value="(\d+)"""").find(tr.value)?.groupValues?.get(1) ?: return@mapNotNull null
+            val when_ = { cell: String ->
+                Regex("""(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})\s+(\d{1,2}):(\d{2})""").find(text(cell))?.destructured?.let { (d, mo, y, h, mi) ->
+                    LocalDate.of(y.toInt(), mo.toInt(), d.toInt()).atTime(h.toInt(), mi.toInt()).atZone(SK_ZONE).toInstant().toEpochMilli()
+                } ?: 0L
+            }
+            val zone = { label: String -> Regex("""(?s)$label zony:\s*(.*?)</div>""").find(cells[0])?.groupValues?.get(1)?.let(::text).orEmpty() }
+            val card = text(cells[3])
+            IdsBusTicket(
+                id = id,
+                name = Regex("""(?s)<strong>(.*?)</strong>""").find(cells[0])?.groupValues?.get(1)?.let(::text).orEmpty(),
+                fromZone = zone("zo"), toZone = zone("do"),
+                validFromMs = when_(cells[1]), validToMs = when_(cells[2]),
+                card = card.substringBefore(" Platené").replace(" )", ")"),
+                paidByCredit = card.contains("kreditom"),
+                // "0.9 €", "1.98 €" (a dot here, unlike the other pages)
+                cents = Regex("""(\d+)(?:[.,](\d{1,2}))?\s*€""").find(text(cells[4]))?.destructured?.let { (e, c) -> e.toLong() * 100 + c.padEnd(2, '0').toLong() }
+            )
+        }.toList()
     }
 
     fun topUps(html: String): List<IdsTopUp> = rows(html, "my-credit__table-row").mapNotNull { row ->
