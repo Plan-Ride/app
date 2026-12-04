@@ -180,7 +180,7 @@ private fun StopFinder(state: LiveState, vm: LiveViewModel) {
             // EM-0138: while a stop is typed, its results come right under the search; the boards heard wait below.
             com.ksjd.testem.ui.components.AskNearbyPhones(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), hidden = state.query.isNotBlank())
             if (state.query.isBlank()) {
-                com.ksjd.testem.ui.components.NearbyBoard(System.currentTimeMillis(), Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                com.ksjd.testem.ui.components.NearbyBoard(com.ksjd.testem.hub.HubClock.now(), Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             }
             if (state.stopsFailed) {
                 Notice(
@@ -325,9 +325,9 @@ private fun StopBoard(
     val colors = TransitTheme.colors
     val haptic = rememberHaptic()
     // Tick every second so countdowns move between network refreshes.
-    val now by produceState(System.currentTimeMillis()) {
+    val now by produceState(com.ksjd.testem.hub.HubClock.now()) {
         while (true) {
-            value = System.currentTimeMillis()
+            value = com.ksjd.testem.hub.HubClock.now()
             delay(1000)
         }
     }
@@ -617,6 +617,7 @@ fun TripSheet(sheet: TripSheetState, onDismiss: () -> Unit, onPickAlight: (Int?)
                 stops = trip.detail.stops,
                 delays = trip.detail.stops.indices.map(trip.detail::delayAt),
                 nextStop = live?.progress?.shownNextIndex,
+                atStop = live?.progress?.atStopIndex,
                 // EM-0057: where you get on is marked too (the timetable says it, or the platform the board was opened at).
                 boardOrder = trip.detail.boardingOrder ?: (if (following) tracked?.boardingPlatformIds else trip.boardingPlatformIds)
                     ?.takeIf { it.isNotEmpty() }?.let { ids -> trip.detail.stops.firstOrNull { it.platformId in ids }?.order },
@@ -746,13 +747,15 @@ private fun TripTimeline(
     delays: List<Int?>,
     /** The followed bus: the stop the live card names as next (null: worked out from the times). */
     nextStop: Int? = null,
+    /** EM-0149: the stop the followed bus stands at (the line is drawn only up to it, not on past it). */
+    atStop: Int? = null,
     boardOrder: Int?,
     alightOrder: Int?,
     onStopClick: ((Int) -> Unit)?
 ) {
     val primary = MaterialTheme.colorScheme.primary
     val muted = MaterialTheme.colorScheme.outline
-    val now = System.currentTimeMillis()
+    val now = com.ksjd.testem.hub.HubClock.now()
     // Expected departure per stop: actual if reported, otherwise schedule + current delay.
     val expected = stops.mapIndexed { i, stop ->
         stop.actualMs ?: (stop.scheduledMs + (delays.getOrNull(i) ?: 0) * 1000L)
@@ -768,8 +771,10 @@ private fun TripTimeline(
     ) {
         items(stops.size) { index ->
             val stop = stops[index]
-            val isNext = index == nextIndex
-            val passed = index < nextIndex
+            val isNext = index == (atStop ?: nextIndex)
+            val passed = index < nextIndex && index != atStop
+            // EM-0149: the line in two halves, to the stop and on from it: at a stop the bus has reached it but not left.
+            val reached = index < nextIndex
             val expectedMs = if (stop.actualMs != null || delays.getOrNull(index) != null) expected[index] else null
             val isAlight = stop.order == alightOrder
             val isBoard = !isAlight && stop.order == boardOrder
@@ -804,16 +809,10 @@ private fun TripTimeline(
                         .fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
-                    Box(
-                        Modifier
-                            .width(3.dp)
-                            .fillMaxSize()
-                            .padding(
-                                top = if (index == 0) IntrinsicRowHeight / 2 else 0.dp,
-                                bottom = if (index == stops.lastIndex) IntrinsicRowHeight / 2 else 0.dp
-                            )
-                            .background(if (passed) primary else muted)
-                    )
+                    Column(Modifier.width(3.dp).fillMaxSize()) {
+                        Box(Modifier.weight(1f).fillMaxWidth().background(if (index == 0) Color.Transparent else if (reached) primary else muted))
+                        Box(Modifier.weight(1f).fillMaxWidth().background(if (index == stops.lastIndex) Color.Transparent else if (passed) primary else muted))
+                    }
                     if (mark != null) Box(Modifier.size(14.dp).background(mark, RoundedCornerShape(3.dp)))
                     else Box(
                         Modifier

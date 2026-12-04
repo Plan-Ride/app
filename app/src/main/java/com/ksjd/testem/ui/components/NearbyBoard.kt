@@ -104,8 +104,8 @@ fun AskResults(query: String, modifier: Modifier = Modifier, onAsked: () -> Unit
 @Composable
 fun AskNearbyPhones(modifier: Modifier = Modifier, hidden: Boolean = false) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val now by androidx.compose.runtime.produceState(System.currentTimeMillis()) {
-        while (true) { value = System.currentTimeMillis(); kotlinx.coroutines.delay(1_000L) }
+    val now by androidx.compose.runtime.produceState(com.ksjd.testem.hub.HubClock.now()) {
+        while (true) { value = com.ksjd.testem.hub.HubClock.now(); kotlinx.coroutines.delay(1_000L) }
     }
     val asking by com.ksjd.testem.p2p.P2pAsk.asking.collectAsState()
     val boards by com.ksjd.testem.p2p.P2pStore.boards.collectAsState()

@@ -892,7 +892,7 @@ private fun fareNote(
     rides: List<com.ksjd.testem.Fares.CityRide> = emptyList()
 ): Pair<String?, String?> {
     if (tariffs == null) return null to null
-    val now = System.currentTimeMillis()
+    val now = com.ksjd.testem.hub.HubClock.now()
     val passes = ids?.tickets.orEmpty().filter { it.valid && it.validToMs > now }
     val cityPass = card?.ticketValidTo?.let { (if (it < 10_000_000_000L) it * 1000L else it) > now } == true
     val category = com.ksjd.testem.Fares.category(listOfNotNull(card?.cardTypeName) + ids?.tickets.orEmpty().map { it.name })

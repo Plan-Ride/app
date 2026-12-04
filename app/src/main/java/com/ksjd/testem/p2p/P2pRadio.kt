@@ -180,7 +180,7 @@ object P2pRadio {
                         BUSES -> buses
                         else -> answers.getOrNull(ANSWERS.indexOf(characteristic.uuid))
                     } ?: ByteArray(0)
-                    if (value.isNotEmpty()) P2pStore.lastOfferedMs.value = System.currentTimeMillis()
+                    if (value.isNotEmpty()) P2pStore.lastOfferedMs.value = com.ksjd.testem.hub.HubClock.now()
                     val part = if (offset <= value.size) value.copyOfRange(offset, value.size) else ByteArray(0)
                     val sent = gattServer?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, part) == true
                     P2pLog.add("BLE server: ${P2pLog.who(device.address)} read ${when (characteristic.uuid) { BOARD -> "board"; BUSES -> "buses"; else -> "answer" }}" +
@@ -232,7 +232,7 @@ object P2pRadio {
                 return client.disconnectFromEndpoint(endpointId)
             }
             packets.forEach { client.sendPayload(endpointId, Payload.fromBytes(it)) }
-            P2pStore.lastOfferedMs.value = System.currentTimeMillis()
+            P2pStore.lastOfferedMs.value = com.ksjd.testem.hub.HubClock.now()
             P2pLog.add("Nearby: sent ${packets.size} packets to ${P2pLog.who(endpointId)} (${packets.sumOf { it.size }} B)")
             // The listener closes once it has them; this is in case it doesn't.
             android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ client.disconnectFromEndpoint(endpointId) }, 10_000L)
@@ -303,7 +303,7 @@ object P2pRadio {
 
     /** A phone not read in the last minute: mark it read now. */
     private fun fresh(key: String): Boolean = synchronized(lastRead) {
-        val now = System.currentTimeMillis()
+        val now = com.ksjd.testem.hub.HubClock.now()
         if (now - (lastRead[key] ?: 0L) < READ_AGAIN_MS) return false
         lastRead[key] = now
         lastRead.entries.removeAll { now - it.value > 10 * READ_AGAIN_MS }
@@ -600,7 +600,7 @@ object P2p {
     /** [foreground]: the app is open (questions are heard and asked only then, to spare the battery). */
     suspend fun tick(context: Context, at: Pair<Double, Double>?, foreground: Boolean = false) = turn.withLock {
         if (at != null) lastAt = at
-        if (foreground) openUntil = System.currentTimeMillis() + 45_000L
+        if (foreground) openUntil = com.ksjd.testem.hub.HubClock.now() + 45_000L
         round(context, at)
     }
 
@@ -618,7 +618,7 @@ object P2p {
 
     /** A question heard: the boards for its stops from emHUB (each stop at most once a minute), broadcast to everyone. */
     private fun onQuestion(context: Context, codes: List<Int>) {
-        val now = System.currentTimeMillis()
+        val now = com.ksjd.testem.hub.HubClock.now()
         val fresh = synchronized(asked) {
             asked.entries.removeAll { now - it.value > 60_000L }
             codes.filter { it !in asked }.onEach { asked[it] = now }
@@ -639,7 +639,7 @@ object P2p {
             if (mode.isNotEmpty() && mode != "off") mode("off (setting)")
             return stop(context)
         }
-        val open = System.currentTimeMillis() < openUntil
+        val open = com.ksjd.testem.hub.HubClock.now() < openUntil
         if (!open) P2pRadio.stopQuestions(context)
         if (!online(context)) {
             mode("no data: listening, passing on what is heard")
@@ -657,7 +657,7 @@ object P2p {
         P2pRadio.stopListening(context)
         P2pStore.clearWires()
         if (open) P2pRadio.listenForQuestions(context) { codes -> onQuestion(context, codes) }
-        val now = System.currentTimeMillis()
+        val now = com.ksjd.testem.hub.HubClock.now()
         if (at == null) return P2pLog.add("no location yet: nothing to fetch")
         if (now - fetchedAt < 60_000L) return
         fetchedAt = now

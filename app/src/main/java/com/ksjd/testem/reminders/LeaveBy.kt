@@ -57,7 +57,7 @@ object LeaveBy {
         val alarms = context.getSystemService(AlarmManager::class.java) ?: return
         alarms.cancel(pending(context, ""))
         if (!prefs.getLeaveByEnabled()) return clearNote(context)
-        val now = System.currentTimeMillis()
+        val now = com.ksjd.testem.hub.HubClock.now()
         val next = prefs.getSavedJourneys()
             .filter { it.departureMs > now + 60_000L && prefs.getLeaveByDone() != it.id }
             .minByOrNull { it.departureMs } ?: return
@@ -82,7 +82,7 @@ object LeaveBy {
             withTimeoutOrNull(45_000) { evaluate(context, journeyId) }
         } catch (e: Exception) {
             Log.w(TAG, "check failed", e)
-            arm(context, journeyId, System.currentTimeMillis() + 3 * 60_000L)
+            arm(context, journeyId, com.ksjd.testem.hub.HubClock.now() + 3 * 60_000L)
         } finally {
             done()
         }
@@ -91,7 +91,7 @@ object LeaveBy {
     private suspend fun evaluate(context: Context, journeyId: String) {
         val prefs = CredentialsManager(context)
         val journey = prefs.getSavedJourneys().firstOrNull { it.id == journeyId }
-        val now = System.currentTimeMillis()
+        val now = com.ksjd.testem.hub.HubClock.now()
         // Gone, or already being followed (the follow notification says all this and more): on to the next one.
         if (journey == null || journey.departureMs < now - 60_000L || TripTracking.active.value != null) {
             clearNote(context)

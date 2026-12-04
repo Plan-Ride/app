@@ -62,7 +62,7 @@ fun BusMapDialog(ref: TripRef, detail: TripDetail, alightOrder: Int?, onDismiss:
     val context = LocalContext.current
     var withCoords by remember { mutableStateOf<TripDetail?>(null) }
     var failed by remember { mutableStateOf(false) }
-    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    var now by remember { mutableStateOf(com.ksjd.testem.hub.HubClock.now()) }
     // EM-0064: the roads between the stops, as drawn or snapped in emHUB (none: straight lines).
     var roads by remember { mutableStateOf<Map<Int, List<GeoPoint>>>(emptyMap()) }
     LaunchedEffect(ref, detail) {
@@ -72,7 +72,7 @@ fun BusMapDialog(ref: TripRef, detail: TripDetail, alightOrder: Int?, onDismiss:
         if (!failed && loaded != null) roads = roadsBetween(loaded)
     }
     // The bus moves along by the clock between updates.
-    LaunchedEffect(Unit) { while (true) { delay(10_000); now = System.currentTimeMillis() } }
+    LaunchedEffect(Unit) { while (true) { delay(10_000); now = com.ksjd.testem.hub.HubClock.now() } }
     // Shared by a code: the other side's last position (theirs as sharer; or those this phone shares its bus with).
     val incoming = remember(ref) { com.ksjd.testem.live.Shares.incomingFor(context, ref) }
     var shareBack by remember { mutableStateOf(false) }

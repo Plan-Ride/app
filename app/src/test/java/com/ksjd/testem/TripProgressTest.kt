@@ -91,4 +91,16 @@ class TripProgressTest {
         // Once the bus is due there, the stop is "now" as before.
         assertEquals("S1", TripProgress.from(TripDetail("2", "S3", stops, null), trip, t0 + 35 * min - 20_000, standingAt = 1).currentStopName)
     }
+
+    @Test
+    fun em0150_waitingAtAStop_theCountdownRunsToItsDeparture() {
+        // On board, standing at S2 (leaves 20:00) at 19:52: "until it leaves S2", the line drawn up to S2 only.
+        val p = TripProgress.from(TripDetail("2", "S3", stops, 0), trip, t0 + 52 * min, standingAt = 2, riderIndex = 2.17f)
+        assertEquals(2, p.atStopIndex)
+        assertEquals(t0 + 60 * min, p.leavesAtMs)
+        assertEquals(t0 + 60 * min, p.countdownMs)
+        assertEquals("S3", p.nextStopName)
+        // A minute or less before it leaves: back to the next stop.
+        assertEquals(null, TripProgress.from(TripDetail("2", "S3", stops, 0), trip, t0 + 59 * min + 30_000, standingAt = 2, riderIndex = 2.1f).leavesAtMs)
+    }
 }

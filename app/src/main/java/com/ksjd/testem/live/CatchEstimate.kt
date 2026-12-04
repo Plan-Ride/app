@@ -104,7 +104,7 @@ object Locations {
             .filter(enabled)
             .mapNotNull { runCatching { manager.getLastKnownLocation(it) }.getOrNull() }
             .maxByOrNull { it.time }
-        if (lastKnown != null && System.currentTimeMillis() - lastKnown.time < maxAgeMs) return lastKnown
+        if (lastKnown != null && com.ksjd.testem.hub.HubClock.now() - lastKnown.time < maxAgeMs) return lastKnown
         val fresh = buildList {
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) add(LocationManager.FUSED_PROVIDER)
             add(LocationManager.NETWORK_PROVIDER)

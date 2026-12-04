@@ -27,7 +27,7 @@ object P2pLog {
 
     /** For a bug report: the state now (setting, permissions, radios, what is offered and heard) and the recent events. */
     fun report(context: Context): String = buildString {
-        val now = System.currentTimeMillis()
+        val now = com.ksjd.testem.hub.HubClock.now()
         fun ago(at: Long) = if (at <= 0) "never" else "${(now - at) / 1000} s ago"
         append("setting on: ${com.ksjd.testem.CredentialsManager(context).getP2pNearby()}, online: ${P2p.online(context)}\n")
         append("permissions: ").append(P2pRadio.permissions().joinToString { p ->

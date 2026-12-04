@@ -100,6 +100,13 @@ object RoutePosition {
     fun delayBetween(index: Float, scheduledMs: List<Long>, nowMs: Long, arrivalMs: List<Long> = scheduledMs): Int =
         ((nowMs - scheduledAt(index, scheduledMs, arrivalMs)) / 1000L).toInt()
 
+    /**
+     * EM-0150: a bus within a stop's area is at that stop, however far past its point (a bus waiting at 5.17, 17 % of a
+     * short hop on, counted as gone and looked 6 minutes early). Late once its departure has gone, never early: it waits.
+     */
+    fun referenceAtStop(stop: Int, scheduledMs: List<Long>, nowMs: Long): Long =
+        scheduledMs.getOrNull(stop)?.let { minOf(nowMs, it) } ?: nowMs
+
     /** Delay in seconds of a bus seen at [index] at [nowMs]. */
     fun delayAt(index: Float, scheduledMs: List<Long>, nowMs: Long, arrivalMs: List<Long> = scheduledMs): Int =
         ((nowMs - referenceAt(index, scheduledMs, nowMs, arrivalMs)) / 1000L).toInt()

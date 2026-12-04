@@ -98,7 +98,7 @@ class LiveRepository(context: Context) {
             add("platformIds", JsonArray().also { arr -> stop.platforms.forEach { arr.add(it.id) } })
             addProperty("organizationSystemEntityId", 0)
         }
-        val now = System.currentTimeMillis()
+        val now = com.ksjd.testem.hub.HubClock.now()
         val root = JsonParser.parseString(post("getDeparturesOnPlatformWeb", body)).asJsonObject
         val departures = root.getAsJsonArray("departures") ?: JsonArray()
         departures.mapNotNull { el ->
@@ -137,7 +137,7 @@ class LiveRepository(context: Context) {
         // sadzv sends Banská Bystrica's city buses without a destination (EM-0019): take it from the timetable.
         // EM-0117: the delay worked out from sadzv's countdown grows once it stops at 0 ("now": +5 for a bus 3 min late);
         // the bus's own delay (its GPS record, fresh) is what an opened trip shows, so the board shows it too.
-        val now = System.currentTimeMillis()
+        val now = com.ksjd.testem.hub.HubClock.now()
         val busDelay = if (live.getOrNull().orEmpty().none { it.isRealtime }) emptyMap() else runCatching { getVehicles() }.getOrDefault(emptyList())
             .filter { it.delaySeconds != null && now - it.reportedAtMs in -60_000L..RoutePosition.FRESH_MS }
             .associate { (it.lineId to it.tripNumber) to it.delaySeconds!! }
@@ -167,7 +167,7 @@ class LiveRepository(context: Context) {
         val cpStop = if (synchronized(cpStops) { stop.id in cpStops }) synchronized(cpStops) { cpStops[stop.id] }
         else timetable.intercityStopNear(stop.name, stop.lat, stop.lon).also { synchronized(cpStops) { cpStops[stop.id] = it } }
         cpStop ?: return@withContext emptyList()
-        val now = System.currentTimeMillis()
+        val now = com.ksjd.testem.hub.HubClock.now()
         // The timetable doesn't change: every 2 min is plenty (the board refreshes every 15 s).
         synchronized(cpBoards) { cpBoards[stop.id] }?.takeIf { now - it.first < CP_BOARD_MS }?.second
             ?: timetable.stopBoard(cpStop).also { synchronized(cpBoards) { cpBoards[stop.id] = now to it } }
@@ -180,7 +180,7 @@ class LiveRepository(context: Context) {
      * lists itself when they come closer.
      */
     private fun otherCarriers(rows: List<com.ksjd.testem.TimetableService.BoardRow>, live: List<LiveDeparture>): List<LiveDeparture> {
-        val now = System.currentTimeMillis()
+        val now = com.ksjd.testem.hub.HubClock.now()
         val liveUntil = now + (live.maxOfOrNull { it.secondsUntil } ?: 0) * 1000L
         return rows.filter { row ->
             // Only S.A.D.'s city buses wait for the live board (it lists them as they come closer). Its intercity buses
@@ -252,7 +252,7 @@ class LiveRepository(context: Context) {
     private fun onlineUrl(ref: TripRef): String {
         val (id, from, to) = com.ksjd.testem.TimetableService.parseTripUrl(ref.scheduleUrl) ?: return ref.scheduleUrl
         if (!id.startsWith("offline:") || ref.plannedSecondOfDay < 0) return ref.scheduleUrl
-        linked[ref.scheduleUrl]?.let { (url, at) -> if (url != null || System.currentTimeMillis() - at < 5 * 60_000L) return url ?: ref.scheduleUrl }
+        linked[ref.scheduleUrl]?.let { (url, at) -> if (url != null || com.ksjd.testem.hub.HubClock.now() - at < 5 * 60_000L) return url ?: ref.scheduleUrl }
         val off = com.ksjd.testem.offline.OfflineTimetables.tripDetail(ref) ?: return ref.scheduleUrl
         val board = off.stops.getOrNull((off.boardingOrder ?: 1) - 1) ?: return ref.scheduleUrl
         val (lat, lon) = (board.lat ?: return ref.scheduleUrl) to (board.lon ?: return ref.scheduleUrl)
@@ -264,7 +264,7 @@ class LiveRepository(context: Context) {
             val start = from ?: realFrom
             com.ksjd.testem.TimetableService.tripUrl(realId, start, if (start != null && from != null && to != null) start + (to - from) else to)
         }
-        linked[ref.scheduleUrl] = url to System.currentTimeMillis()
+        linked[ref.scheduleUrl] = url to com.ksjd.testem.hub.HubClock.now()
         return url ?: ref.scheduleUrl
     }
 
@@ -305,10 +305,10 @@ class LiveRepository(context: Context) {
         val bus = detail.busPosition
         if (bus != null && detail.stops.size >= 2) {
             detail = withCoordinates(ref, detail)
-            val expected = TripProgress.from(detail, TrackedTrip(ref, emptyList()), System.currentTimeMillis()).position
+            val expected = TripProgress.from(detail, TrackedTrip(ref, emptyList()), com.ksjd.testem.hub.HubClock.now()).position
             RoutePosition.snap(bus.first, bus.second, detail.stops.map { s -> s.lat?.let { it to s.lon!! } }, RoutePosition.BUS_GPS_MAX_M, expected)
                 ?.let { (index, _) ->
-                    val delay = RoutePosition.delayAt(index, detail.stops.map { it.scheduledMs }, System.currentTimeMillis(), detail.stops.map { it.arriveMs })
+                    val delay = RoutePosition.delayAt(index, detail.stops.map { it.scheduledMs }, com.ksjd.testem.hub.HubClock.now(), detail.stops.map { it.arriveMs })
                     detail = detail.copy(delaySeconds = delay, positionSource = PositionSource.BusGps)
                 }
         }
@@ -380,12 +380,12 @@ class LiveRepository(context: Context) {
         val hub = hubAnswer(ref)
         // 12 Nov 2026: sadzv went on answering with positions that stopped at 16:11. An old one: ask emHUB.
         val vehicle = if (hub?.checked == true) hub.bus
-        else own?.takeIf { it.lat != 0.0 && System.currentTimeMillis() - it.reportedAtMs in -60_000L..RoutePosition.FRESH_MS }
+        else own?.takeIf { it.lat != 0.0 && com.ksjd.testem.hub.HubClock.now() - it.reportedAtMs in -60_000L..RoutePosition.FRESH_MS }
             ?: hub?.bus ?: own
         val vehicleDelay = vehicle?.delaySeconds
         // sadzv keeps some positions for months: only a recent one says where the bus is.
         val busPosition = vehicle?.takeIf {
-            it.lat != 0.0 && System.currentTimeMillis() - it.reportedAtMs in -60_000L..RoutePosition.FRESH_MS
+            it.lat != 0.0 && com.ksjd.testem.hub.HubClock.now() - it.reportedAtMs in -60_000L..RoutePosition.FRESH_MS
         }?.let { it.lat to it.lon }
         val lastPassed = stops.lastOrNull { it.isPassed }
         val passedDelay = lastPassed?.let { ((it.actualMs!! - it.scheduledMs) / 1000L).toInt() }
@@ -430,7 +430,7 @@ class LiveRepository(context: Context) {
         val (lineId, number) = trip.cityBus ?: return trip
         if (ref.serviceDate.isNotBlank() && ref.serviceDate != LocalDate.now(zone).toString()) return trip
         val bus = hubBus(TripRef(ref.line, lineId, "", number, ref.destination)) ?: return trip
-        val fresh = bus.lat != 0.0 && System.currentTimeMillis() - bus.reportedAtMs in -60_000L..RoutePosition.FRESH_MS
+        val fresh = bus.lat != 0.0 && com.ksjd.testem.hub.HubClock.now() - bus.reportedAtMs in -60_000L..RoutePosition.FRESH_MS
         return trip.copy(
             delaySeconds = bus.delaySeconds ?: trip.delaySeconds,
             positionSource = if (bus.delaySeconds != null) PositionSource.BusDelay else trip.positionSource,
@@ -446,7 +446,7 @@ class LiveRepository(context: Context) {
     private fun hubAnswer(ref: TripRef): HubAnswer? {
         if (!com.ksjd.testem.hub.HubClient.isConfigured || ref.lineId == 0L) return null
         val key = "${ref.lineId}-${ref.tripNumber}"
-        val now = System.currentTimeMillis()
+        val now = com.ksjd.testem.hub.HubClock.now()
         synchronized(hubBusMisses) { hubBusMisses[key] }?.let { (at, answer) -> if (now - at < 60_000L) return answer }
         val root = runCatching {
             com.ksjd.testem.hub.HubClient.timetable("bus", mapOf("lineId" to ref.lineId.toString(), "trip" to ref.tripNumber.toString()))
@@ -511,7 +511,7 @@ class LiveRepository(context: Context) {
         if (ref.fromStopId == 0 || ref.plannedSecondOfDay < 0) return null
         val key = "${ref.lineId}-${ref.line}-${ref.tripNumber}-${ref.plannedSecondOfDay}-${LocalDate.now(zone)}"
         synchronized(fallbackCache) { fallbackCache[key] }?.let { (detail, at) ->
-            if (detail != null || System.currentTimeMillis() - at < 10 * 60_000L) return detail
+            if (detail != null || com.ksjd.testem.hub.HubClock.now() - at < 10 * 60_000L) return detail
         }
         val stop = stopById(ref.fromStopId) ?: return null
         // EM-0134: only a real "not in the timetable" is remembered for 10 min. A failed request (emHUB restarting, no
@@ -524,7 +524,7 @@ class LiveRepository(context: Context) {
                 timetableTrip(TripRef(ref.line, 0, "", 0, ref.destination, scheduleUrl = s.routeUrl, serviceDate = s.serviceDate))
             }.getOrElse { return null }.takeIf { it.stops.isNotEmpty() }?.let { atPlannedStop(it, stop.lat, stop.lon, ref.plannedSecondOfDay) }
         }
-        synchronized(fallbackCache) { fallbackCache[key] = detail to System.currentTimeMillis() }
+        synchronized(fallbackCache) { fallbackCache[key] = detail to com.ksjd.testem.hub.HubClock.now() }
         return detail
     }
 
@@ -724,7 +724,7 @@ private fun JsonArray.longAt(i: Int): Long? =
  * The time of day is put on the trip's day ([serviceDate], else the day that puts the trip nearest to now),
  * a day later after midnight.
  */
-internal fun onTripDay(stops: List<TripStop>, serviceDate: String, now: Long = System.currentTimeMillis()): List<TripStop> {
+internal fun onTripDay(stops: List<TripStop>, serviceDate: String, now: Long = com.ksjd.testem.hub.HubClock.now()): List<TripStop> {
     val first = stops.firstOrNull { it.scheduledMs > 0 } ?: return stops
     fun tod(ms: Long) = java.time.Instant.ofEpochMilli(ms).atZone(com.ksjd.testem.SK_ZONE).toLocalTime().toSecondOfDay().toLong()
     val day = runCatching { LocalDate.parse(serviceDate) }.getOrNull()

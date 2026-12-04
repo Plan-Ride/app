@@ -61,9 +61,9 @@ class StopWidget : GlanceAppWidget() {
             var board by remember { mutableStateOf<Pair<LiveStop, List<LiveDeparture>>?>(null) }
             var loaded by remember { mutableStateOf(false) }
             var count by remember { mutableStateOf(0) }
-            var now by remember { mutableStateOf(System.currentTimeMillis()) }
+            var now by remember { mutableStateOf(com.ksjd.testem.hub.HubClock.now()) }
             LaunchedEffect(version, index) {
-                now = System.currentTimeMillis()
+                now = com.ksjd.testem.hub.HubClock.now()
                 val ids = CredentialsManager(context).getFavouriteStopIds()
                 count = ids.size
                 board = runCatching {

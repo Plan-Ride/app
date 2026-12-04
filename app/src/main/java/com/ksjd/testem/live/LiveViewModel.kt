@@ -269,7 +269,7 @@ class LiveViewModel(application: Application) : AndroidViewModel(application) {
                     val board = state.board?.takeIf { it.stop.id == stop.id } ?: return@update state
                     state.copy(
                         board = result.fold(
-                            onSuccess = { board.copy(departures = it, isLoading = false, hasError = false, updatedAtMs = System.currentTimeMillis()) },
+                            onSuccess = { board.copy(departures = it, isLoading = false, hasError = false, updatedAtMs = com.ksjd.testem.hub.HubClock.now()) },
                             onFailure = { board.copy(isLoading = false, hasError = true) }
                         )
                     )
@@ -291,7 +291,7 @@ class LiveViewModel(application: Application) : AndroidViewModel(application) {
             val boards = stops.map { stop ->
                 val old = _state.value.previews.firstOrNull { it.stop.id == stop.id }
                 runCatching { repo.getBoard(stop) }.fold(
-                    onSuccess = { BoardState(stop, it.take(3), isLoading = false, updatedAtMs = System.currentTimeMillis()) },
+                    onSuccess = { BoardState(stop, it.take(3), isLoading = false, updatedAtMs = com.ksjd.testem.hub.HubClock.now()) },
                     onFailure = { BoardState(stop, old?.departures.orEmpty(), isLoading = false, hasError = true) }
                 )
             }

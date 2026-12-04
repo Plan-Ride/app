@@ -80,9 +80,9 @@ class PlanRideWidget : GlanceAppWidget() {
             val version by version.collectAsState()
             var journeys by remember { mutableStateOf(emptyList<SavedJourney>()) }
             var boards by remember { mutableStateOf(emptyList<Pair<LiveStop, List<LiveDeparture>>>()) }
-            var now by remember { mutableStateOf(System.currentTimeMillis()) }
+            var now by remember { mutableStateOf(com.ksjd.testem.hub.HubClock.now()) }
             LaunchedEffect(version, active == null) {
-                now = System.currentTimeMillis()
+                now = com.ksjd.testem.hub.HubClock.now()
                 if (active != null) return@LaunchedEffect
                 journeys = CredentialsManager(context).getSavedJourneys()
                     .filter { it.arrivalMs == 0L || it.arrivalMs > now }.sortedBy { it.departureMs }.take(MAX_JOURNEYS)
@@ -91,7 +91,7 @@ class PlanRideWidget : GlanceAppWidget() {
             val colors = remember(version) { CardColors.of(context) }
             val background = remember(colors) { colors.gradient() }
             GlanceTheme {
-                if (active != null) LiveCard(context, view?.takeIf { it.trip.ref == active?.ref }, System.currentTimeMillis(), colors, background)
+                if (active != null) LiveCard(context, view?.takeIf { it.trip.ref == active?.ref }, com.ksjd.testem.hub.HubClock.now(), colors, background)
                 else Lists(context, journeys, boards, now)
             }
         }

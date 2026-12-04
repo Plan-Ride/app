@@ -95,9 +95,9 @@ object WatchSync {
                 dataMap.putString("line", active.ref.line)
                 dataMap.putString("dest", view?.detail?.destination ?: active.ref.destination)
                 if (view != null) {
-                    val s = followSummary(context, view, System.currentTimeMillis())
+                    val s = followSummary(context, view, com.ksjd.testem.hub.HubClock.now())
                     val p = view.progress
-                    dataMap.putLong("target", if (p.onBoard) p.nextExpectedMs else p.boardingExpectedMs)
+                    dataMap.putLong("target", p.countdownMs)
                     dataMap.putString("caption", s.caption)
                     dataMap.putString("delay", s.delay.orEmpty())
                     dataMap.putString("from", s.from)
@@ -151,7 +151,7 @@ object WatchSync {
         val prefs = CredentialsManager(context)
         if (!prefs.getWatchEnabled()) return
         val repo = LiveRepository(context)
-        val now = System.currentTimeMillis()
+        val now = com.ksjd.testem.hub.HubClock.now()
         val request = PutDataMapRequest.create(HOME_PATH).apply {
             dataMap.putLong("updated", now)
             dataMap.putString("lang", prefs.getLanguageCode())
@@ -221,7 +221,7 @@ object WatchSync {
 
     /** The first connection on [route] that hasn't left yet (searched again after 3 minutes, or once it has left). */
     private suspend fun nextHome(route: com.ksjd.testem.SavedRoute): com.ksjd.testem.TimetableConnection? {
-        val now = System.currentTimeMillis()
+        val now = com.ksjd.testem.hub.HubClock.now()
         homeCache?.let { (at, c) -> if (now - at < 3 * 60_000L && connectionMs(c) > now) return c }
         val time = java.time.ZonedDateTime.now(SK_ZONE)
         val result = com.ksjd.testem.TimetableService().searchConnections(
@@ -317,7 +317,7 @@ object WatchSync {
         )
         val alarms = context.getSystemService(AlarmManager::class.java)
         if (RideScheduler.canScheduleExact(context)) {
-            alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + 300, fire)
+            alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, com.ksjd.testem.hub.HubClock.now() + 300, fire)
         } else {
             runCatching { ContextCompat.startForegroundService(context, service) }
         }

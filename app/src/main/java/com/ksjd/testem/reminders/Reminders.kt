@@ -82,7 +82,7 @@ object Reminders {
     /** Checks the account against the user's alert settings and posts what is due. */
     fun evaluate(context: Context, snapshot: AccountSnapshot) {
         val prefs = CredentialsManager(context)
-        val now = System.currentTimeMillis()
+        val now = com.ksjd.testem.hub.HubClock.now()
         snapshot.cards.filter { it.snr.isNotBlank() }.forEach { card ->
             // EM-0146: a valid period ticket on the card (city or intercity pass): its credit doesn't matter.
             val pass = card.ticketValidTo.let { (if (it < 10_000_000_000L) it * 1000L else it) > now }

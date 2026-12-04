@@ -268,6 +268,7 @@
     <string name="track_waiting_text">Departs %1$s from %2$s</string>
     <string name="track_next_title">Next: %1$s at %2$s</string>
     <string name="track_now_at">Now at: %1$s</string>
+    <string name="track_leaves_title">Leaves %1$s at %2$s</string>
     <string name="track_get_off_at">You get off at: %1$s</string>
     <string name="track_alert_arriving_title">Bus %1$s arrives in %2$d min</string>
     <string name="track_alert_arriving_title_train">Train %1$s arrives in %2$d min</string>
@@ -410,6 +411,7 @@ On the next screen, choose “Allow all the time”.</string>
     <string name="follow_timetable">Timetable</string>
     <string name="follow_until_departure">until it leaves %1$s</string>
     <string name="follow_until_next">to %1$s</string>
+    <string name="follow_until_leaves">until it leaves %1$s</string>
     <plurals name="follow_stops_away">
         <item quantity="one">The bus is %1$d stop away</item>
         <item quantity="other">The bus is %1$d stops away</item>

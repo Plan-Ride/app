@@ -164,7 +164,7 @@ object P2pStore {
      * Takes a received packet of either kind; true when it was emHUB's and fresh. [asAnswer]: it came as an answer (an
      * answer value or a broadcast), for helpers from before emHUB marked answers.
      */
-    fun take(wire: ByteArray, nowMs: Long = System.currentTimeMillis(), asAnswer: Boolean = false): Boolean {
+    fun take(wire: ByteArray, nowMs: Long = com.ksjd.testem.hub.HubClock.now(), asAnswer: Boolean = false): Boolean {
         val taken = takeOne(wire, nowMs, asAnswer)
         if (taken) lastHeardMs.value = nowMs
         return taken
@@ -202,22 +202,22 @@ object P2pStore {
             val seen = Heard(b.delaySeconds, pack.atMs, b.crowd)
             listOfNotNull(b.tripId to seen, if (b.lineId > 0) "sadzv:${b.lineId}:${b.tripNumber}" to seen else null)
         }.filter { (k, v) -> (_heard.value[k]?.atMs ?: 0L) <= v.atMs })
-            .filterValues { System.currentTimeMillis() - it.atMs <= P2pPack.MAX_AGE_MS }
+            .filterValues { com.ksjd.testem.hub.HubClock.now() - it.atMs <= P2pPack.MAX_AGE_MS }
     }
 
     /** The stop board heard, while it is fresh. */
-    fun boardNow(nowMs: Long = System.currentTimeMillis()): P2pPack.Board? =
+    fun boardNow(nowMs: Long = com.ksjd.testem.hub.HubClock.now()): P2pPack.Board? =
         _board.value?.takeIf { nowMs - it.atMs <= P2pPack.MAX_AGE_MS }
 
     /** What nearby phones said about a bus: by its timetable trip id, or its sadzv line and trip number. */
-    fun about(ref: com.ksjd.testem.live.TripRef, nowMs: Long = System.currentTimeMillis()): Heard? {
+    fun about(ref: com.ksjd.testem.live.TripRef, nowMs: Long = com.ksjd.testem.hub.HubClock.now()): Heard? {
         val tripId = com.ksjd.testem.TimetableService.parseTripUrl(ref.scheduleUrl)?.first
         val keys = listOfNotNull(tripId, if (ref.lineId > 0) "sadzv:${ref.lineId}:${ref.tripNumber}" else null)
         return keys.firstNotNullOfOrNull { _heard.value[it] }?.takeIf { nowMs - it.atMs <= P2pPack.MAX_AGE_MS }
     }
 
     /** What nearby phones said about a S.A.D. Zvolen bus on a live board (its sadzv line id and trip number). */
-    fun aboutSadzv(lineId: Long, tripNumber: Int, nowMs: Long = System.currentTimeMillis()): Heard? =
+    fun aboutSadzv(lineId: Long, tripNumber: Int, nowMs: Long = com.ksjd.testem.hub.HubClock.now()): Heard? =
         _heard.value["sadzv:$lineId:$tripNumber"]?.takeIf { lineId > 0 && nowMs - it.atMs <= P2pPack.MAX_AGE_MS }
 
     /** Back online: what was heard is no longer needed (and not passed on). */

@@ -100,7 +100,7 @@ object Shares {
     /** A new position while following: to everyone this bus is shared with (over their sockets), at most every 20 s. */
     fun publish(context: Context, fix: Location) {
         load(context)
-        val now = System.currentTimeMillis()
+        val now = com.ksjd.testem.hub.HubClock.now()
         if (_outgoing.value.isEmpty() || now - lastSentMs < SEND_EVERY_MS) return
         lastSentMs = now
         _outgoing.value.forEach { socketFor(context, it).send(fix.latitude, fix.longitude, fix.accuracy.toInt()) }

@@ -278,6 +278,7 @@
     <string name="track_waiting_text">Odchod o %1$s zo zastávky %2$s</string>
     <string name="track_next_title">Ďalšia: %1$s o %2$s</string>
     <string name="track_now_at">Teraz: %1$s</string>
+    <string name="track_leaves_title">Odchod zo zastávky %1$s o %2$s</string>
     <string name="track_get_off_at">Vystupujete: %1$s</string>
     <string name="track_alert_arriving_title">Linka %1$s príde o %2$d min</string>
     <string name="track_alert_arriving_title_train">Vlak %1$s príde o %2$d min</string>
@@ -422,6 +423,7 @@ Na ďalšej obrazovke zvoľte „Povoliť vždy“.</string>
     <string name="follow_timetable">Podľa poriadku</string>
     <string name="follow_until_departure">do odchodu zo zastávky %1$s</string>
     <string name="follow_until_next">do zastávky %1$s</string>
+    <string name="follow_until_leaves">do odchodu zo zastávky %1$s</string>
     <plurals name="follow_stops_away">
         <item quantity="one">Autobus je %1$d zastávku pred vami</item>
         <item quantity="few">Autobus je %1$d zastávky pred vami</item>

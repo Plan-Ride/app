@@ -20,7 +20,7 @@ object P2pAsk {
         val cover = com.ksjd.testem.offline.OfflineTimetables.cover(stationId, 2)
         val codes = (cover + stationId).shuffled().map(P2pPack::code)
         P2pStore.asked = setOf(stationId)
-        _asking.value = Asking(stationId, name, System.currentTimeMillis(), codes)
+        _asking.value = Asking(stationId, name, com.ksjd.testem.hub.HubClock.now(), codes)
         P2pLog.add("asking for $name with ${cover.size} cover stops: codes ${codes.joinToString { "%06x".format(it) }}")
         P2pRadio.ask(context, codes)
     }

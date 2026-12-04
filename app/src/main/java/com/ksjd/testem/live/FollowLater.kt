@@ -36,7 +36,7 @@ object FollowLater {
     val planned: StateFlow<Long?> = _planned
 
     /** When [trip] leaves the rider's stop, if known. */
-    fun departureMs(trip: TrackedTrip, now: Long = System.currentTimeMillis()): Long? =
+    fun departureMs(trip: TrackedTrip, now: Long = com.ksjd.testem.hub.HubClock.now()): Long? =
         trip.departsAtMs.takeIf { it > 0 } ?: trip.ref.plannedSecondOfDay.takeIf { it >= 0 }?.let { s ->
             val date = runCatching { LocalDate.parse(trip.ref.serviceDate) }.getOrNull()
             if (date != null) date.atStartOfDay(SK_ZONE).plusSeconds(s.toLong()).toInstant().toEpochMilli()
@@ -47,7 +47,7 @@ object FollowLater {
         }
 
     /** When the live notification should start, or null to start it now. */
-    fun startAt(context: Context, trip: TrackedTrip, now: Long = System.currentTimeMillis()): Long? {
+    fun startAt(context: Context, trip: TrackedTrip, now: Long = com.ksjd.testem.hub.HubClock.now()): Long? {
         val departure = departureMs(trip, now)
         val lead = CredentialsManager(context).getFollowLeadMinutes()
         android.util.Log.i("FollowLater", "line ${trip.ref.line}: leaves ${departure?.let { Instant.ofEpochMilli(it).atZone(SK_ZONE).toLocalTime() } ?: "?"}, live $lead min before")
@@ -69,7 +69,7 @@ object FollowLater {
         val trip = saved.getString("trip", null)
             ?.let { runCatching { com.google.gson.Gson().fromJson(it, TrackedTrip::class.java) }.getOrNull() }
         val departure = trip?.let(::departureMs)
-        if (trip == null || departure == null || departure < System.currentTimeMillis() - 30 * 60_000L) {
+        if (trip == null || departure == null || departure < com.ksjd.testem.hub.HubClock.now() - 30 * 60_000L) {
             cancel(context)
             return null
         }

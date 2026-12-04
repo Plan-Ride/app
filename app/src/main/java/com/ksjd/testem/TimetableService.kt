@@ -69,7 +69,7 @@ class TimetableService {
         // ponytail: one small lock per searched pair for the app's life; clear them if that ever adds up.
         searchLocks.getOrPut(a.key) { kotlinx.coroutines.sync.Mutex() }.withLock {
             // 2.18.0: the same search again within a few minutes is answered from the phone, not asked from emHUB again.
-            val now = System.currentTimeMillis()
+            val now = com.ksjd.testem.hub.HubClock.now()
             synchronized(searchCache) { searchCache[a.key] }?.takeIf { now - it.savedMs < SEARCH_CACHE_MS }
                 ?.let { reuse(it.result, it.at, a.at, request.arriveBy) }?.let { return@withLock it }
             try {

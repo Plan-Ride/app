@@ -108,4 +108,15 @@ class RoutePositionTest {
         assertEquals(0.5f, index, 0.03f)
         assertEquals(0.0, meters, 1.0)
     }
+
+    @Test
+    fun em0150_aBusWaitingPastTheStopsPointIsAtThatStop() {
+        // Kozáčeka leaves 07:00 (300 s), Rákoš 07:02; the bus waits 17 % of the hop on, at 06:54.
+        val dep = listOf(0L, 300_000L, 420_000L)
+        // By the index alone it had left 6 minutes early.
+        assertTrue(RoutePosition.delayAt(1.17f, dep, 240_000L) < -50)
+        // In the stop's area: on time while it waits, late once 07:00 has gone.
+        assertEquals(240_000L, RoutePosition.referenceAtStop(1, dep, 240_000L))
+        assertEquals(300_000L, RoutePosition.referenceAtStop(1, dep, 330_000L))
+    }
 }

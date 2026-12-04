@@ -456,7 +456,7 @@ data class FollowSummary(
 
 fun followSummary(context: android.content.Context, view: FollowView, now: Long): FollowSummary {
     val p = view.progress
-    val target = if (p.onBoard) p.nextExpectedMs else p.boardingExpectedMs
+    val target = p.countdownMs
     val minutes = ceil((target - now) / 60_000.0).toInt()
     val delay = view.detail.delaySeconds?.let { Math.round(it / 60.0).toInt() }
     // EM-0107: nothing live known: how late the bus usually is, said as "Usually ~4 min late" (when the rider wants it),
@@ -473,7 +473,8 @@ fun followSummary(context: android.content.Context, view: FollowView, now: Long)
             minutes > 90 -> Format.clock(target)
             else -> context.getString(R.string.countdown_minutes, minutes)
         },
-        caption = if (p.onBoard) context.getString(R.string.follow_until_next, p.nextStopName ?: p.lastStopName)
+        caption = if (p.onBoard && p.leavesAtMs != null && p.currentStopName != null) context.getString(R.string.follow_until_leaves, p.currentStopName)
+            else if (p.onBoard) context.getString(R.string.follow_until_next, p.nextStopName ?: p.lastStopName)
             else context.getString(R.string.follow_until_departure, p.boardingStopName),
         delay = delay?.let { m ->
             when {

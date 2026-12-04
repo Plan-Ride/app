@@ -93,6 +93,7 @@ object HubClient {
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .writeTimeout(60, TimeUnit.SECONDS) // a report with photos on slow mobile data
+        .addNetworkInterceptor(HubClock.interceptor) // emHUB's time in every answer: the phone's clock may be off
         .build()
     private val JSON = "application/json; charset=utf-8".toMediaType()
     /** Share sockets stay open for a whole ride: no read timeout, our own pings keep the connection alive. */
@@ -154,8 +155,8 @@ object HubClient {
         scheduledMs: Long,
         reporter: String,
         kind: String = "position",
-        /** When it happened (this phone's clock): a report sent later, or kept while there was no data, keeps its moment. */
-        observedAt: Long = System.currentTimeMillis()
+        /** When it happened ([HubClock]): a report sent later, or kept while there was no data, keeps its moment. */
+        observedAt: Long = HubClock.now()
     ): CommunityDelay? = withContext(Dispatchers.IO) {
         val body = JsonObject().apply {
             addProperty("tripKey", tripKey)
@@ -168,7 +169,7 @@ object HubClient {
             // "arrival": the bus reached the rider's stop (early counts as on time, it waits);
             // "position": a tap; "gps": the rider's phone on the bus (only the stop is sent).
             addProperty("kind", kind)
-            addProperty("observedAt", observedAt)
+            stamp(observedAt)
         }
         val answer = try {
             sendReport(body)
@@ -191,6 +192,7 @@ object HubClient {
 
     /** At the app's start: where kept reports live, and the ones from last time sent if there is data now. */
     fun init(context: android.content.Context) {
+        HubClock.init(context)
         keptFile = java.io.File(context.filesDir, "kept-reports.jsonl")
         val scope = kotlinx.coroutines.CoroutineScope(Dispatchers.IO)
         scope.launch { runCatching { sendKept() } }
@@ -205,12 +207,26 @@ object HubClient {
         }
     }
 
-    /** emHUB measures the delay at [observedAt]: it gets the report's age (this phone's clock may be off, its stopwatch isn't). */
+    /** When a report was seen, for its age when it is sent: the time, and the phone's stopwatch then (a clock change doesn't move it). */
+    private fun JsonObject.stamp(observedAt: Long) {
+        val (elapsed, boot) = HubClock.stamp(observedAt)
+        addProperty("observedAt", observedAt)
+        addProperty("_elapsed", elapsed)
+        addProperty("_boot", boot)
+    }
+
+    /**
+     * emHUB measures the delay at the report's moment by its own clock: it gets the report's age, never the phone's time.
+     * The age is by the phone's stopwatch: a phone that drifted without signal gets its clock set right when the signal is
+     * back, just before kept reports go, and by the clock they were minutes off.
+     */
     private fun sendReport(body: JsonObject): JsonObject {
         val sent = body.deepCopy()
         val path = sent.remove("_path")?.asString ?: "community/reports"
-        val at = sent.remove("observedAt")?.asLong ?: System.currentTimeMillis()
-        sent.addProperty("ageMs", (System.currentTimeMillis() - at).coerceAtLeast(0L))
+        val at = sent.remove("observedAt")?.asLong ?: HubClock.now()
+        val elapsed = sent.remove("_elapsed")?.asLong
+        val boot = sent.remove("_boot")?.asInt
+        sent.addProperty("ageMs", HubClock.ageMs(at, elapsed, boot))
         return post(path, sent)
     }
 
@@ -234,7 +250,7 @@ object HubClient {
             for (line in lines) {
                 val body = runCatching { JsonParser.parseString(line).asJsonObject }.getOrNull()
                 val at = body?.get("observedAt")?.asLong ?: 0L
-                if (body != null && System.currentTimeMillis() - at <= KEPT_MAX_AGE_MS) {
+                if (body != null && HubClock.ageMs(at, body.get("_elapsed")?.asLong, body.get("_boot")?.asInt) <= KEPT_MAX_AGE_MS) {
                     try {
                         sendReport(body)
                     } catch (e: HubHttpException) {
@@ -269,10 +285,10 @@ object HubClient {
     }
 
     /** 2.17.0: how full the bus is, from a rider on it; returns what others see now. */
-    suspend fun reportCrowd(tripKey: String, reporter: String, level: Int, observedAt: Long = System.currentTimeMillis()): Crowd? = withContext(Dispatchers.IO) {
+    suspend fun reportCrowd(tripKey: String, reporter: String, level: Int, observedAt: Long = HubClock.now()): Crowd? = withContext(Dispatchers.IO) {
         val body = JsonObject().apply {
             addProperty("tripKey", tripKey); addProperty("reporter", reporter); addProperty("level", level)
-            addProperty("_path", "community/crowd"); addProperty("observedAt", observedAt)
+            addProperty("_path", "community/crowd"); stamp(observedAt)
         }
         val answer = try {
             sendReport(body)

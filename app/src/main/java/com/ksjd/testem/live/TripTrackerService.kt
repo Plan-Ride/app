@@ -97,7 +97,7 @@ object TripTracking {
     private val _alerts = MutableStateFlow<List<Alert>>(emptyList())
     val alerts: StateFlow<List<Alert>> = _alerts
     internal fun recordAlert(context: Context, key: String, title: String, body: String) {
-        _alerts.value = (_alerts.value + Alert(System.currentTimeMillis(), title, body, key)).takeLast(10)
+        _alerts.value = (_alerts.value + Alert(com.ksjd.testem.hub.HubClock.now(), title, body, key)).takeLast(10)
         refreshWidget(context)
     }
 
@@ -160,7 +160,7 @@ object TripTracking {
         trips.filter { (FollowLater.departureMs(it) ?: now) > now - QUEUE_LATE_MS }
 
     /** The live bus is over: the next followed one (taken off the list), if any is still to come. */
-    internal fun takeNext(context: Context, now: Long = System.currentTimeMillis()): TrackedTrip? {
+    internal fun takeNext(context: Context, now: Long = com.ksjd.testem.hub.HubClock.now()): TrackedTrip? {
         loadOthers(context)
         val ahead = stillAhead(_others.value, now)
         saveOthers(context, ahead.drop(1))
@@ -182,7 +182,7 @@ object TripTracking {
         if (value == null || _view.value?.trip?.ref != value.ref) _view.value = null
         // Kept on disk so an app update (which kills the service) can pick the bus up again.
         val saved = context.getSharedPreferences(RESUME_PREFS, Context.MODE_PRIVATE).edit()
-        if (value == null) saved.clear() else saved.putString("trip", com.google.gson.Gson().toJson(value)).putLong("at", System.currentTimeMillis())
+        if (value == null) saved.clear() else saved.putString("trip", com.google.gson.Gson().toJson(value)).putLong("at", com.ksjd.testem.hub.HubClock.now())
         saved.apply()
     }
 
@@ -202,7 +202,7 @@ object TripTracking {
         val saved = context.getSharedPreferences(RESUME_PREFS, Context.MODE_PRIVATE)
         val trip = saved.getString("trip", null)?.let { runCatching { com.google.gson.Gson().fromJson(it, TrackedTrip::class.java) }.getOrNull() }
         // A trip saved long ago is over; the service also stops by itself once the bus has arrived.
-        if (trip == null || System.currentTimeMillis() - saved.getLong("at", 0L) > RESUME_MAX_MS) {
+        if (trip == null || com.ksjd.testem.hub.HubClock.now() - saved.getLong("at", 0L) > RESUME_MAX_MS) {
             saved.edit().clear().apply()
             // EM-0100: nothing live to pick up, but another followed bus may be waiting its turn.
             takeNext(context)?.let { next -> runCatching { start(context, next) } }
@@ -467,7 +467,7 @@ class TripTrackerService : Service() {
         if (intent?.action == ACTION_CROWD) {
             val level = intent.getIntExtra("level", 0)
             val key = (riderDetail ?: lastDetail)?.communityKey
-            val now = System.currentTimeMillis()
+            val now = com.ksjd.testem.hub.HubClock.now()
             // ponytail: a tap in the 20 s after the last one is dropped (a double tap is one report)
             if (level in 1..3 && key != null && now - crowdSentAt > 20_000L) {
                 crowdSentAt = now
@@ -553,7 +553,7 @@ class TripTrackerService : Service() {
         locationJob?.cancel()  // a check started for the trip before must not write into this one
         locationJob = null
         alertsSent.clear()
-        startedAt = System.currentTimeMillis()
+        startedAt = com.ksjd.testem.hub.HubClock.now()
         reporterId = UUID.randomUUID().toString()
         localDelay = null
         lastDetail = null
@@ -655,7 +655,7 @@ class TripTrackerService : Service() {
             base.withDelay(it.delaySeconds).copy(
                 positionSource = PositionSource.Nearby,
                 // How full it is, when riders said so (the packet has it from emHUB).
-                crowd = if (it.crowd in 1..3) com.ksjd.testem.hub.Crowd(it.crowd, ((System.currentTimeMillis() - it.atMs) / 60_000L).toInt()) else base.crowd
+                crowd = if (it.crowd in 1..3) com.ksjd.testem.hub.Crowd(it.crowd, ((com.ksjd.testem.hub.HubClock.now() - it.atMs) / 60_000L).toInt()) else base.crowd
             )
         } ?: base
     }
@@ -666,7 +666,7 @@ class TripTrackerService : Service() {
         // EM-0104: on the bus, what this phone measured stays until it measures again. emHUB's pooled answer to the
         // phone's own "arrived" report is newer, but counts an early bus as on time (it waits for its departure), and
         // the card fell back to "on time" at every stop.
-        val mine = localFromGps && ridingBus && riderOffAt < 0 && System.currentTimeMillis() - at <= OWN_DELAY_MS
+        val mine = localFromGps && ridingBus && riderOffAt < 0 && com.ksjd.testem.hub.HubClock.now() - at <= OWN_DELAY_MS
         // Measured by this phone's GPS: said so, also without data (the offline card said "times from the timetable").
         return if (mine) detail.withDelay(delay).copy(positionSource = PositionSource.RiderGps)
         else if (at >= communityAt) detail.withDelay(delay) else detail
@@ -703,7 +703,7 @@ class TripTrackerService : Service() {
         val nearStop = stopLatLon == null || lastFix?.let { f ->
             stopLatLon?.let { (lat, lon) -> LiveRepository.distanceMeters(f.latitude, f.longitude, lat, lon) <= NEAR_STOP_M }
         } == true
-        val inWindow = System.currentTimeMillis() >= earliestBoardingMs(detail, p) - LIVE_GPS_BEFORE_MS
+        val inWindow = com.ksjd.testem.hub.HubClock.now() >= earliestBoardingMs(detail, p) - LIVE_GPS_BEFORE_MS
         // EM-0078: the phone already rides the bus (it may be early, or the data late): keep listening.
         if (!p.onBoard && !ridingBus && !leftOnBus && !(inWindow && nearStop)) {
             if (riderListener != null) Log.i(GPS_TAG, "not at the stop or too early: live GPS off")
@@ -736,8 +736,8 @@ class TripTrackerService : Service() {
         val fast = fix.hasSpeed() && fix.speed >= WRONG_BUS_MPS
         offRouteFixes = if (fast && (offMeters ?: 0.0) > WRONG_BUS_M) offRouteFixes + 1 else 0
         if (offRouteFixes > 0) Log.i(F_TAG, "wrong bus? off route %.0f m at %.1f m/s, %d in a row, at the stop %s".format(offMeters ?: -1.0, fix.speed, offRouteFixes,
-            if (seenAtBoardingAt == 0L) "never" else "${(System.currentTimeMillis() - seenAtBoardingAt) / 1000} s ago"))
-        if (offRouteFixes < WRONG_BUS_FIXES || seenAtBoardingAt == 0L || System.currentTimeMillis() - seenAtBoardingAt > 30 * 60_000L) return
+            if (seenAtBoardingAt == 0L) "never" else "${(com.ksjd.testem.hub.HubClock.now() - seenAtBoardingAt) / 1000} s ago"))
+        if (offRouteFixes < WRONG_BUS_FIXES || seenAtBoardingAt == 0L || com.ksjd.testem.hub.HubClock.now() - seenAtBoardingAt > 30 * 60_000L) return
         val line = trip?.ref?.line ?: return
         notifyAlert("wrong_bus", getString(R.string.wrong_bus_title, line), getString(R.string.wrong_bus_body, line))
     }
@@ -808,7 +808,7 @@ class TripTrackerService : Service() {
             Log.i(GPS_TAG, "riding the bus: no more catch estimates")
         }
         Log.i(GPS_TAG, "fix: at %.2f (%.0f m off), boarding %.0f, speed %.1f".format(index, meters, boarding, fix.speed))
-        val now = System.currentTimeMillis()
+        val now = com.ksjd.testem.hub.HubClock.now()
         val scheduled = detail.stops.map { it.scheduledMs }
         val arriving = detail.stops.map { it.arriveMs }
         fun send(stopIndex: Int, scheduledMs: Long, kind: String = "gps", observedAt: Long = now) {
@@ -825,6 +825,8 @@ class TripTrackerService : Service() {
             LiveRepository.distanceMeters(fix.latitude, fix.longitude, lat, lon) <= STOP_RADIUS_M
         } == true
         standingAt = if (!moving && atStop) nearest else -1
+        val atStopRef = RoutePosition.referenceAtStop(nearest, scheduled, now)
+        val atStopDelay = ((now - atStopRef) / 1000L).toInt()
         // EM-0033: the rider stands at their stop after the bus was due, so it hasn't passed yet, whatever the
         // timetable says: keep it at the stop (late) and ask in the notification whether it's here or gone.
         val boardIdx = p.boardingIndex
@@ -878,7 +880,7 @@ class TripTrackerService : Service() {
         if (!moving) {
             // EM-0040: standing (traffic, a long stop) the bus gets later by the minute, though the timetable moves on.
             // Only later, never earlier: a bus waiting at a stop for its departure isn't early.
-            val standing = if (atStop) RoutePosition.delayAt(index, scheduled, now, arriving) else RoutePosition.delayBetween(index, scheduled, now, arriving)
+            val standing = if (atStop) atStopDelay else RoutePosition.delayBetween(index, scheduled, now, arriving)
             if (ridingBus && riderOffAt < 0 && standing > (localDelay?.first ?: detail.delaySeconds ?: 0)) {
                 localDelay = standing to now
                 localFromGps = true
@@ -889,15 +891,15 @@ class TripTrackerService : Service() {
         // EM-0104: between stops the place is measured along the straight line from stop to stop, which is rough: the
         // minutes to the next stop went up and down with every fix. The delay measured at the last stop stays, unless
         // the bus is clearly later than that (stuck on the way).
-        val between = if (atStop) RoutePosition.delayAt(index, scheduled, now, arriving) else RoutePosition.delayBetween(index, scheduled, now, arriving)
+        val between = if (atStop) atStopDelay else RoutePosition.delayBetween(index, scheduled, now, arriving)
         val held = stopDelay
         localDelay = (if (held != null && between - held < BETWEEN_STOPS_LATER_S) held else between) to now
         localFromGps = true
         redraw(current, detail)
         // Between stops: every 15 s.
         if (now - lastRiderReportAt < 15_000L) return
-        send(index.toInt().coerceIn(0, detail.stops.lastIndex),
-            if (atStop) RoutePosition.referenceAt(index, scheduled, now, arriving) else RoutePosition.scheduledAt(index, scheduled, arriving))
+        if (atStop) send(nearest, atStopRef)
+        else send(index.toInt().coerceIn(0, detail.stops.lastIndex), RoutePosition.scheduledAt(index, scheduled, arriving))
     }
 
     /** "The bus is at stop [index] right now" ([leaving]: it is pulling out, the timetable's departure moment). */
@@ -908,7 +910,7 @@ class TripTrackerService : Service() {
         val key = detail.communityKey ?: return
         // Buttons mode, or the question asked while the rider waits at the stop (any mode, EM-0033).
         if ((prefs.getCommunityMode() != COMMUNITY_BUTTONS && !waitingAtStop) || !HubClient.isConfigured) return
-        val now = System.currentTimeMillis()
+        val now = com.ksjd.testem.hub.HubClock.now()
         localFromGps = false
         if (leaving) leavingPressed = true else herePressed = true
         val arrival = !leaving && index == TripProgress.from(detail, current).boardingIndex
@@ -931,7 +933,7 @@ class TripTrackerService : Service() {
 
     /** Where on the route this phone is, while it rides the bus and its location is fresh; else null (the clock decides). */
     private fun riderIndexNow(): Float? = lastRiderIndex.takeIf {
-        ridingBus && riderOffAt < 0 && it >= 0f && lastFix?.let { fix -> System.currentTimeMillis() - fix.time <= FRESH_FIX_MS } == true
+        ridingBus && riderOffAt < 0 && it >= 0f && lastFix?.let { fix -> com.ksjd.testem.hub.HubClock.now() - fix.time <= FRESH_FIX_MS } == true
     }?.let {
         // EM-0104: a stop the bus left (or arrived at and no longer stands at) is behind it, also while the phone is a
         // few metres past it or off the drawn route: the card went back to "to" that stop as if it had not been there.
@@ -964,7 +966,7 @@ class TripTrackerService : Service() {
         shareEta(current, detail, progress)
         val notification = liveNotification(current, detail, progress, catch)
         TripTracking.publish(this, FollowView(current, withPassedTimes(detail, progress), progress, catch, positionKnown(detail), shown,
-            canReportCrowd = crowdAllowed(detail, progress), crowdSent = System.currentTimeMillis() - crowdSentAt < 5 * 60_000L))
+            canReportCrowd = crowdAllowed(detail, progress), crowdSent = com.ksjd.testem.hub.HubClock.now() - crowdSentAt < 5 * 60_000L))
         NotificationManagerCompat.from(this).notifySafely(NOTIFICATION_ID, notification)
     }
 
@@ -980,7 +982,7 @@ class TripTrackerService : Service() {
         val stop = detail.stops.getOrNull(p.alightIndex ?: detail.stops.lastIndex) ?: return
         val arrival = current.nextLegs.lastOrNull()?.arrivesAtMs?.takeIf { it > 0 }
             ?: stop.actualMs ?: (stop.scheduledMs + (detail.delaySeconds ?: 0) * 1000L)
-        val now = System.currentTimeMillis()
+        val now = com.ksjd.testem.hub.HubClock.now()
         val what = arrival to (detail.delaySeconds ?: 0)
         if (what == etaSent && now - etaSentAt < 2 * 60_000L) return
         etaSent = what
@@ -1002,7 +1004,7 @@ class TripTrackerService : Service() {
             stopLatLon = repo.boardingLocation(current.ref, lastDetail, current.boardingPlatformIds, p.boardingIndex, p.boardingStopName)
             Log.i(GPS_TAG, "boarding stop location: ${if (stopLatLon != null) "known" else "unknown"}")
         }
-        val now = System.currentTimeMillis()
+        val now = com.ksjd.testem.hub.HubClock.now()
         // An old position must not decide "leave now" / "you won't make it": the rider has likely walked on since
         // (EM-0032). When the estimate from it says so, look again right away instead of at the planned time.
         val stale = lastFix?.let { now - it.time > FRESH_FIX_MS } ?: false
@@ -1053,7 +1055,7 @@ class TripTrackerService : Service() {
     }
 
     private fun catchFor(detail: TripDetail, p: TripProgress): CatchEstimate? {
-        val seconds = ((earliestBoardingMs(detail, p) - System.currentTimeMillis()) / 1000L).toInt()
+        val seconds = ((earliestBoardingMs(detail, p) - com.ksjd.testem.hub.HubClock.now()) / 1000L).toInt()
         // "Bus is here" / "Bus is leaving" tapped, or the phone already rides along the route: the rider is with
         // the bus, so never "you won't make it" (EM-0020), whatever the distance to the stop says.
         if (herePressed || leavingPressed || ridingBus) return CatchEstimate.from(0, seconds)
@@ -1088,7 +1090,7 @@ class TripTrackerService : Service() {
 
     private fun sendCatchAlerts(current: TrackedTrip, detail: TripDetail, p: TripProgress, estimate: CatchEstimate) {
         // Only a fresh position may alarm the rider (EM-0032); updateLocation fetches one first.
-        val fresh = lastFix?.let { System.currentTimeMillis() - it.time <= FRESH_FIX_MS } ?: false
+        val fresh = lastFix?.let { com.ksjd.testem.hub.HubClock.now() - it.time <= FRESH_FIX_MS } ?: false
         if (!fresh && !herePressed && !leavingPressed && !ridingBus) return
         // Timetable-only guesses alert only if the user asked for that (fewer false alarms).
         if (!positionKnown(detail) && !prefs.getCatchTimetableAlerts()) return
@@ -1114,7 +1116,7 @@ class TripTrackerService : Service() {
             // EM-0093: a flat 3 h ended Dudince > Ružomberok (3 h 07 min) 11 min before arriving; a long trip
             // is followed until an hour past its last stop's time.
             val endsAt = (lastDetail?.stops?.lastOrNull()?.scheduledMs ?: 0L) + MAX_LATE_MS
-            if (System.currentTimeMillis() > maxOf(startedAt + MAX_TRACKING_MS, endsAt)) {
+            if (com.ksjd.testem.hub.HubClock.now() > maxOf(startedAt + MAX_TRACKING_MS, endsAt)) {
                 finish()
                 return
             }
@@ -1133,7 +1135,7 @@ class TripTrackerService : Service() {
                 TripTracking.set(this@TripTrackerService, current)
             }
             val fromHub = fetched?.takeIf { it.stops.isNotEmpty() && !it.fromOfflinePack }
-            if (fromHub != null) { lastDetail = fromHub; fetchedAt = System.currentTimeMillis() }
+            if (fromHub != null) { lastDetail = fromHub; fetchedAt = com.ksjd.testem.hub.HubClock.now() }
             // Without data (offline timetables, a bus heard nearby) this phone still measures on the trip's stops.
             riderDetail = fromHub ?: fetched?.takeIf { it.fromOfflinePack && it.stops.isNotEmpty() && it.communityKey != null } ?: lastDetail
             // 2.19.0: no data: the bus is followed on what was known (its stops, its last delay) and this phone's own GPS,
@@ -1154,7 +1156,7 @@ class TripTrackerService : Service() {
                 if (progress.finished && current.nextLegs.isNotEmpty() && stillOnBoard(progress)) {
                     // EM-0040: by the clock the bus is at the change stop, but the rider's phone is still on it before
                     // there: it is late. Keep following it, as late as where the rider is.
-                    localDelay = RoutePosition.delayAt(lastRiderIndex, detail.stops.map { it.scheduledMs }, System.currentTimeMillis(), detail.stops.map { it.arriveMs }) to System.currentTimeMillis()
+                    localDelay = RoutePosition.delayAt(lastRiderIndex, detail.stops.map { it.scheduledMs }, com.ksjd.testem.hub.HubClock.now(), detail.stops.map { it.arriveMs }) to com.ksjd.testem.hub.HubClock.now()
                     localFromGps = true
                     detail = withLocalDelay(detail)
                     progress = TripProgress.from(detail, current, standingAt = standingAt.takeIf { it >= 0 }, riderIndex = riderIndexNow())
@@ -1208,7 +1210,7 @@ class TripTrackerService : Service() {
 
     /** The phone, fresh, still stands at the rider's stop and never rode along: the bus went without them. */
     private fun leftBehind(p: TripProgress): Boolean {
-        val fix = lastFix?.takeIf { System.currentTimeMillis() - it.time <= FRESH_FIX_MS } ?: return false
+        val fix = lastFix?.takeIf { com.ksjd.testem.hub.HubClock.now() - it.time <= FRESH_FIX_MS } ?: return false
         return p.boardingIndex != null && !ridingBus && stopLatLon?.let { (lat, lon) ->
             LiveRepository.distanceMeters(fix.latitude, fix.longitude, lat, lon) < NEAR_STOP_M } == true
     }
@@ -1226,7 +1228,7 @@ class TripTrackerService : Service() {
     /** The rider's phone, fresh, is on this bus before their stop (where the bus really is, whatever the clock says). */
     private fun stillOnBoard(p: TripProgress): Boolean {
         val alight = p.alightIndex ?: return false
-        val fresh = lastFix?.let { System.currentTimeMillis() - it.time <= FRESH_FIX_MS } ?: false
+        val fresh = lastFix?.let { com.ksjd.testem.hub.HubClock.now() - it.time <= FRESH_FIX_MS } ?: false
         return ridingBus && riderOffAt < 0 && fresh && lastRiderIndex >= 0f && lastRiderIndex < alight - 0.3f
     }
 
@@ -1405,20 +1407,22 @@ class TripTrackerService : Service() {
         } else {
             // On board: time to the next stop, current stop underneath.
             val next = p.nextStopName ?: detail.destination
+            val leaves = p.leavesAtMs
             shown = Shown(
-                getString(R.string.track_next_title, next, Format.clock(p.nextExpectedMs)),
+                if (leaves != null && p.currentStopName != null) getString(R.string.track_leaves_title, p.currentStopName, Format.clock(leaves))
+                else getString(R.string.track_next_title, next, Format.clock(p.nextExpectedMs)),
                 listOfNotNull(
                     p.currentStopName?.let { getString(R.string.track_now_at, it) },
                     p.alightStopName?.let { getString(R.string.track_get_off_at, it) },
                     thenLine(trip)
                 ).joinToString("\n") + delayText,
-                shortMinutes(p.secondsToNext)
+                shortMinutes(((p.countdownMs - com.ksjd.testem.hub.HubClock.now()) / 1000L).toInt().coerceAtLeast(0))
             )
             builder
                 .setContentTitle(shown.title)
                 .setContentText(shown.text)
                 .setShortCriticalText(shown.countdown)
-                .setWhen(p.nextExpectedMs)
+                .setWhen(p.countdownMs)
                 .setShowWhen(false) // EM-0077: "Next: Rákoš at 7:02" already says when
         }
         builder.setStyle(progressStyle(detail, p))
@@ -1558,7 +1562,7 @@ class TripTrackerService : Service() {
     private suspend fun shareLocation() {
         Shares.load(this)
         if (Shares.outgoing.value.isEmpty()) return
-        val fix = lastFix?.takeIf { System.currentTimeMillis() - it.time < 60_000L }
+        val fix = lastFix?.takeIf { com.ksjd.testem.hub.HubClock.now() - it.time < 60_000L }
             ?: Locations.current(this, maxAgeMs = 60_000L)?.also { lastFix = it } ?: return
         Shares.publish(this, fix)
     }
@@ -1718,8 +1722,15 @@ data class TripProgress(
     /** Index of the next stop the bus has not reached yet (stops.size when past the end). */
     val nextIndex: Int = 0,
     /** Index of the stop named as next ([nextStopName]): one further than [nextIndex] while the bus is at a stop. */
-    val shownNextIndex: Int = nextIndex
+    val shownNextIndex: Int = nextIndex,
+    /** EM-0150: on board, the bus waits at [currentStopName] until this (its departure), more than a minute away. */
+    val leavesAtMs: Long? = null,
+    /** The stop the bus is at right now, if any (it has reached it, not left it). */
+    val atStopIndex: Int? = null
 ) {
+    /** What the countdown runs to: the bus leaving the stop it waits at, the next stop, or (not on it yet) the boarding stop. */
+    val countdownMs: Long get() = if (onBoard) leavesAtMs ?: nextExpectedMs else boardingExpectedMs
+
     companion object {
         /** How long before it is due the bus counts as at a stop (arriving, or standing at it). */
         private const val AT_STOP_LEAD_MS = 60_000L
@@ -1744,7 +1755,7 @@ data class TripProgress(
          * phone, not the clock, says which stop is next: the clock's guess ran a stop ahead or behind the real bus, and
          * "get off at the next stop" came when the bus was already there.
          */
-        fun from(detail: TripDetail, trip: TrackedTrip, now: Long = System.currentTimeMillis(), standingAt: Int? = null,
+        fun from(detail: TripDetail, trip: TrackedTrip, now: Long = com.ksjd.testem.hub.HubClock.now(), standingAt: Int? = null,
                  riderIndex: Float? = null): TripProgress {
             val stops = detail.stops
             val expected = stops.mapIndexed { i, s -> s.actualMs ?: (s.scheduledMs + (detail.delayAt(i) ?: 0) * 1000L) }
@@ -1797,7 +1808,9 @@ data class TripProgress(
                 nextIsAlight = alightIndex != null && nextIndex == alightIndex,
                 lastStopName = stops.getOrNull(endIndex)?.name.orEmpty(),
                 nextIndex = nextIndex,
-                shownNextIndex = shownNext
+                shownNextIndex = shownNext,
+                leavesAtMs = atIndex?.takeIf { onBoard && it < endIndex }?.let { expected[it] }?.takeIf { it > now + AT_STOP_LEAD_MS },
+                atStopIndex = atIndex
             )
         }
     }
