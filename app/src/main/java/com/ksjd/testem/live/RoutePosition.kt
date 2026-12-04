@@ -102,10 +102,18 @@ object RoutePosition {
 
     /**
      * EM-0150: a bus within a stop's area is at that stop, however far past its point (a bus waiting at 5.17, 17 % of a
-     * short hop on, counted as gone and looked 6 minutes early). Late once its departure has gone, never early: it waits.
+     * short hop on, counted as gone and looked 6 minutes early).
+     * EM-0151: it waits only where the timetable has it wait (arrives 06:53, leaves 07:00): there it is on time until its
+     * departure. Anywhere else a bus there before its time is early (at Tesco 2 min early it showed on time).
      */
-    fun referenceAtStop(stop: Int, scheduledMs: List<Long>, nowMs: Long): Long =
-        scheduledMs.getOrNull(stop)?.let { minOf(nowMs, it) } ?: nowMs
+    fun referenceAtStop(stop: Int, scheduledMs: List<Long>, nowMs: Long, arrivalMs: List<Long> = scheduledMs): Long {
+        val leaves = scheduledMs.getOrNull(stop) ?: return nowMs
+        return if (waitsAt(stop, scheduledMs, arrivalMs)) minOf(nowMs, leaves) else leaves
+    }
+
+    /** The timetable has the bus wait at [stop]: it arrives before it leaves. */
+    fun waitsAt(stop: Int, scheduledMs: List<Long>, arrivalMs: List<Long>): Boolean =
+        arrivalMs.getOrNull(stop)?.let { it in 1 until (scheduledMs.getOrNull(stop) ?: 0L) } == true
 
     /** Delay in seconds of a bus seen at [index] at [nowMs]. */
     fun delayAt(index: Float, scheduledMs: List<Long>, nowMs: Long, arrivalMs: List<Long> = scheduledMs): Int =

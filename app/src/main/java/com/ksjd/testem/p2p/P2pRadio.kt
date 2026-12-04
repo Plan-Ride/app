@@ -56,6 +56,8 @@ object P2pRadio {
     private val ANSWERS = (0 until 3).map { UUID.fromString("5a7d0c3e-2b19-4f60-9c1a-6e8b3d2f019${3 + it}") }
     private val QUESTION: UUID = UUID.fromString("5a7d0c3e-2b19-4f60-9c1a-6e8b3d2f01a0")
     private val ANSWER: UUID = UUID.fromString("5a7d0c3e-2b19-4f60-9c1a-6e8b3d2f01a1")
+    /** 2.20.0: this phone's time by emHUB's clock ("PRT1 <ms>", only when it has it first-hand: emHUB or GPS). */
+    private val TIME: UUID = UUID.fromString("5a7d0c3e-2b19-4f60-9c1a-6e8b3d2f01a2")
     private const val NEARBY_ID = "com.ksjd.testem.p2p"
     private const val READ_AGAIN_MS = 60_000L
 
@@ -175,6 +177,11 @@ object P2pRadio {
                 }
 
                 override fun onCharacteristicReadRequest(device: BluetoothDevice, requestId: Int, offset: Int, characteristic: BluetoothGattCharacteristic) {
+                    if (characteristic.uuid == TIME) {
+                        val now = (com.ksjd.testem.hub.HubClock.forPeers() ?: ByteArray(0)).let { if (offset <= it.size) it.copyOfRange(offset, it.size) else ByteArray(0) }
+                        gattServer?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, offset, now)
+                        return
+                    }
                     val value = when (characteristic.uuid) {
                         BOARD -> board
                         BUSES -> buses
@@ -188,7 +195,7 @@ object P2pRadio {
                 }
             })?.also { server ->
                 server.addService(BluetoothGattService(SERVICE, BluetoothGattService.SERVICE_TYPE_PRIMARY).apply {
-                    (listOf(BUSES, BOARD) + ANSWERS).forEach {
+                    (listOf(BUSES, BOARD, TIME) + ANSWERS).forEach {
                         addCharacteristic(BluetoothGattCharacteristic(it, BluetoothGattCharacteristic.PROPERTY_READ, BluetoothGattCharacteristic.PERMISSION_READ))
                     }
                 })
@@ -231,6 +238,7 @@ object P2pRadio {
                 P2pLog.add("Nearby: ${P2pLog.who(endpointId)} not connected (status ${result.status.statusCode}${if (packets.isEmpty()) ", nothing to send" else ""})")
                 return client.disconnectFromEndpoint(endpointId)
             }
+            com.ksjd.testem.hub.HubClock.forPeers()?.let { client.sendPayload(endpointId, Payload.fromBytes(it)) }
             packets.forEach { client.sendPayload(endpointId, Payload.fromBytes(it)) }
             P2pStore.lastOfferedMs.value = com.ksjd.testem.hub.HubClock.now()
             P2pLog.add("Nearby: sent ${packets.size} packets to ${P2pLog.who(endpointId)} (${packets.sumOf { it.size }} B)")
@@ -311,6 +319,7 @@ object P2pRadio {
     }
 
     private fun take(packet: ByteArray?, from: String, onPacket: () -> Unit, asAnswer: Boolean = false) {
+        if (packet != null && packet.size < 40 && packet.decodeToString().startsWith("PRT1 ")) return peerTime(packet, from, 0L)
         val taken = packet?.isNotEmpty() == true && P2pStore.take(packet, asAnswer = asAnswer)
         P2pLog.add("packet from $from (${packet?.size ?: 0} B): " + when {
             taken -> "taken"
@@ -320,7 +329,21 @@ object P2pRadio {
         if (taken) onPacket()
     }
 
-    /** Reads both values (buses, then the stop), one after the other, then closes. */
+    /**
+     * A nearby phone's time, read from stopwatch [sentAt] (0: just now), for a phone with no emHUB or GPS time since it
+     * started; the newest time emHUB signed in a packet heard bounds it.
+     */
+    private fun peerTime(value: ByteArray, from: String, sentAt: Long) {
+        val gotAt = android.os.SystemClock.elapsedRealtime()
+        val before = com.ksjd.testem.hub.HubClock.source
+        val notBefore = maxOf(P2pStore.busesWire?.first ?: 0L, P2pStore.boardWire?.first ?: 0L)
+        com.ksjd.testem.hub.HubClock.peer(value, if (sentAt > 0L) sentAt else gotAt, gotAt, notBefore)
+        if (before <= com.ksjd.testem.hub.HubClock.PEER && com.ksjd.testem.hub.HubClock.source == com.ksjd.testem.hub.HubClock.PEER) {
+            P2pLog.add("time from $from: offset ${com.ksjd.testem.hub.HubClock.offsetMs / 1000} s")
+        }
+    }
+
+    /** Reads the time, then both values (buses, then the stop), one after the other, then closes. */
     private fun readBle(context: Context, device: BluetoothDevice, rssi: Int, onPacket: () -> Unit) {
         if (reading || !fresh("ble:${device.address}")) return
         reading = true
@@ -328,6 +351,7 @@ object P2pRadio {
         P2pLog.add("BLE: found $who ($rssi dBm), reading")
         device.connectGatt(context, false, object : BluetoothGattCallback() {
             private val queue = ArrayDeque<BluetoothGattCharacteristic>()
+            private var readAt = 0L
             override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
                 when {
                     status != BluetoothGatt.GATT_SUCCESS -> done(gatt, "connection failed (status $status)")
@@ -341,14 +365,19 @@ object P2pRadio {
             }
             override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
                 val service = gatt.getService(SERVICE) ?: return done(gatt, "no Plan&Ride service (status $status)")
-                (listOf(BUSES, BOARD) + ANSWERS).mapNotNullTo(queue) { service.getCharacteristic(it) }
+                (listOf(TIME, BUSES, BOARD) + ANSWERS).mapNotNullTo(queue) { service.getCharacteristic(it) }
                 next(gatt)
             }
             private fun next(gatt: BluetoothGatt) {
                 val c = queue.removeFirstOrNull() ?: return done(gatt, null)
+                readAt = android.os.SystemClock.elapsedRealtime()
                 if (!gatt.readCharacteristic(c)) done(gatt, "couldn't read")
             }
             private fun read(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray?, status: Int) {
+                if (characteristic.uuid == TIME) {
+                    if (status == BluetoothGatt.GATT_SUCCESS && value != null && value.isNotEmpty()) peerTime(value, "BLE $who", readAt)
+                    return next(gatt)
+                }
                 if (status != BluetoothGatt.GATT_SUCCESS) P2pLog.add("BLE: $who read failed (status $status)")
                 take(value.takeIf { status == BluetoothGatt.GATT_SUCCESS }, "BLE $who", onPacket, asAnswer = characteristic.uuid in ANSWERS)
                 next(gatt)

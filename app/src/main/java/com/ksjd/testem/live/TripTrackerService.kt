@@ -774,6 +774,8 @@ class TripTrackerService : Service() {
      * close to the route, past their boarding stop and moving at vehicle speed.
      */
     private fun onRiderFix(fix: android.location.Location) {
+        // Satellite time: the right time with no data and nobody around (HubClock).
+        com.ksjd.testem.hub.HubClock.gps(fix.time, fix.elapsedRealtimeNanos)
         val current = trip ?: return
         val detail = riderDetail ?: lastDetail ?: return
         val coords = routeCoords ?: return Log.i(GPS_TAG, "fix: no stop coordinates yet").let { }
@@ -825,7 +827,7 @@ class TripTrackerService : Service() {
             LiveRepository.distanceMeters(fix.latitude, fix.longitude, lat, lon) <= STOP_RADIUS_M
         } == true
         standingAt = if (!moving && atStop) nearest else -1
-        val atStopRef = RoutePosition.referenceAtStop(nearest, scheduled, now)
+        val atStopRef = RoutePosition.referenceAtStop(nearest, scheduled, now, arriving)
         val atStopDelay = ((now - atStopRef) / 1000L).toInt()
         // EM-0033: the rider stands at their stop after the bus was due, so it hasn't passed yet, whatever the
         // timetable says: keep it at the stop (late) and ask in the notification whether it's here or gone.
@@ -874,7 +876,10 @@ class TripTrackerService : Service() {
         if (!moving && atStop && nearest > boarding.toInt() && nearest > lastArrivalStop) {
             lastArrivalStop = nearest
             Log.i(GPS_TAG, "arrived at stop $nearest (${detail.stops[nearest].name})")
-            return send(nearest, scheduled[nearest], "arrival")
+            // EM-0151: emHUB counts an "arrival" as never early (the bus waits for its time): only where the timetable has
+            // it wait. Elsewhere it is where it is at that moment, early or late.
+            return if (RoutePosition.waitsAt(nearest, scheduled, arriving)) send(nearest, scheduled[nearest], "arrival")
+                else send(nearest, atStopRef)
         }
         if (index < boarding + 0.05f) return
         if (!moving) {
@@ -1723,7 +1728,10 @@ data class TripProgress(
     val nextIndex: Int = 0,
     /** Index of the stop named as next ([nextStopName]): one further than [nextIndex] while the bus is at a stop. */
     val shownNextIndex: Int = nextIndex,
-    /** EM-0150: on board, the bus waits at [currentStopName] until this (its departure), more than a minute away. */
+    /**
+     * EM-0150: on board, the bus waits at [currentStopName] until this (its departure), more than a minute away; only where
+     * the timetable has it wait (arrives before it leaves).
+     */
     val leavesAtMs: Long? = null,
     /** The stop the bus is at right now, if any (it has reached it, not left it). */
     val atStopIndex: Int? = null
@@ -1809,7 +1817,7 @@ data class TripProgress(
                 lastStopName = stops.getOrNull(endIndex)?.name.orEmpty(),
                 nextIndex = nextIndex,
                 shownNextIndex = shownNext,
-                leavesAtMs = atIndex?.takeIf { onBoard && it < endIndex }?.let { expected[it] }?.takeIf { it > now + AT_STOP_LEAD_MS },
+                leavesAtMs = atIndex?.takeIf { onBoard && it < endIndex && stops[it].arriveMs in 1 until stops[it].scheduledMs }?.let { expected[it] }?.takeIf { it > now + AT_STOP_LEAD_MS },
                 atStopIndex = atIndex
             )
         }

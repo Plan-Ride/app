@@ -95,12 +95,16 @@ class TripProgressTest {
     @Test
     fun em0150_waitingAtAStop_theCountdownRunsToItsDeparture() {
         // On board, standing at S2 (leaves 20:00) at 19:52: "until it leaves S2", the line drawn up to S2 only.
-        val p = TripProgress.from(TripDetail("2", "S3", stops, 0), trip, t0 + 52 * min, standingAt = 2, riderIndex = 2.17f)
+        // S2 arrives 19:50 and leaves 20:00 in the timetable.
+        val waits = stops.mapIndexed { i, s -> if (i == 2) s.copy(arrivalMs = t0 + 50 * min) else s }
+        val p = TripProgress.from(TripDetail("2", "S3", waits, 0), trip, t0 + 52 * min, standingAt = 2, riderIndex = 2.17f)
         assertEquals(2, p.atStopIndex)
         assertEquals(t0 + 60 * min, p.leavesAtMs)
         assertEquals(t0 + 60 * min, p.countdownMs)
         assertEquals("S3", p.nextStopName)
         // A minute or less before it leaves: back to the next stop.
-        assertEquals(null, TripProgress.from(TripDetail("2", "S3", stops, 0), trip, t0 + 59 * min + 30_000, standingAt = 2, riderIndex = 2.1f).leavesAtMs)
+        assertEquals(null, TripProgress.from(TripDetail("2", "S3", waits, 0), trip, t0 + 59 * min + 30_000, standingAt = 2, riderIndex = 2.1f).leavesAtMs)
+        // No wait in the timetable: just at the stop, no "until it leaves".
+        assertEquals(null, TripProgress.from(TripDetail("2", "S3", stops, 0), trip, t0 + 52 * min, standingAt = 2, riderIndex = 2.17f).leavesAtMs)
     }
 }

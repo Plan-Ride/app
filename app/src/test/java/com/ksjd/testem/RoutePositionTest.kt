@@ -115,8 +115,12 @@ class RoutePositionTest {
         val dep = listOf(0L, 300_000L, 420_000L)
         // By the index alone it had left 6 minutes early.
         assertTrue(RoutePosition.delayAt(1.17f, dep, 240_000L) < -50)
-        // In the stop's area: on time while it waits, late once 07:00 has gone.
-        assertEquals(240_000L, RoutePosition.referenceAtStop(1, dep, 240_000L))
-        assertEquals(300_000L, RoutePosition.referenceAtStop(1, dep, 330_000L))
+        // In the stop's area where the timetable has it wait (arrives 06:53): on time while it waits, late once 07:00 has gone.
+        val arr = listOf(0L, 180_000L, 420_000L)
+        assertEquals(240_000L, RoutePosition.referenceAtStop(1, dep, 240_000L, arr))
+        assertEquals(300_000L, RoutePosition.referenceAtStop(1, dep, 330_000L, arr))
+        // EM-0151: no wait in the timetable (Tesco): there before its time is early.
+        assertEquals(300_000L, RoutePosition.referenceAtStop(1, dep, 240_000L))
+        assertEquals(-60, ((240_000L - RoutePosition.referenceAtStop(1, dep, 240_000L)) / 1000L).toInt())
     }
 }

@@ -15,9 +15,10 @@
 - IDS BBSK: tickets bought in the bus with an IDS card (ISIC, chip, bank card) are read from the e-shop's "lístky zakúpené v autobuse" (8 weeks the first time, then the weeks since the last read) and show in History as rides: "IDS 1Relácia: Hrušov – Šahy", the zone got on in counting as where you board, the fare in the average fare. Web too.
 
 ### Fixed (vc 57)
-- EM-0150: a bus waiting at a stop a little past the stop's point (17 % of a short hop on) counted as gone: the card showed it 6 minutes early, counted down to the next stop and sent that to emHUB. Within the stop's area it is at that stop now (on time while it waits, late once its departure has gone), and the card, notification and watch count down to it leaving ("until it leaves Kozáčeka") (app and web).
-- EM-0149: the stop list draws the line up to the stop the bus stands at and on past it only once it leaves (app and web).
-- A phone clock minutes off made every bus look minutes late or early, and reports kept without data went later with the wrong moment. Delays, countdowns and reports go by emHUB's clock now (the time in its answers, kept offline), and a kept report's age is measured with the phone's stopwatch, which a clock change doesn't move (app; the web by its server's clock).
+- EM-0150: a bus waiting at a stop a little past the stop's point (17 % of a short hop on) counted as gone: the card showed it 6 minutes early, counted down to the next stop and sent that to emHUB. Within the stop's area it is at that stop now. Where the timetable has it wait (arrives 06:53, leaves 07:00) it is on time until its departure and the card, notification and watch count down to it leaving ("until it leaves Kozáčeka").
+- EM-0151: at a stop without a wait in the timetable a bus there before its time is early (at Tesco 2 min early it showed on time: the phone's "arrived" report counts as never early in emHUB; it is sent only where the timetable has a wait now).
+- EM-0149: the stop list draws the line up to the stop the bus stands at and on past it only once it leaves.
+- A phone clock minutes off made every bus look minutes late or early, and reports kept without data went later with the wrong moment. The time is emHUB's now, kept on the phone's stopwatch (a clock change offline doesn't move it), from emHUB's answers, else GPS satellite time, else a nearby phone that has it (P2P, new readable value); a kept report's age is measured with the stopwatch.
 
 ### Fixed (vc 55)
 - EM-0148: a bus that waits at a stop (arrives 06:53, leaves 07:00) looked minutes early on the way there, and the next-stop countdown ran to its departure: the arrival time counts now (app and web).
